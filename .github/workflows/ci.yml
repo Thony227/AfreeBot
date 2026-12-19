@@ -15,8 +15,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Installe le SDK Android et accepte les licences (compileSdk 35).
-      - uses: android-actions/setup-android@v3
+      # Le runner ubuntu-latest fournit déjà un SDK Android ; on accepte seulement les licences
+      # pour que Gradle puisse télécharger la plateforme 35 si elle manque.
+      - name: Accepter les licences du SDK Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
 
