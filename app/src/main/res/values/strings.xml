@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoLiker</string>
+    <string name="service_label">AutoLiker</string>
+    <string name="service_description">Pilote l\'interface de l\'application AFree par des gestes tactiles (appuis et glissements) à la place de l\'utilisateur. Aucune donnée n\'est envoyée sur le réseau.</string>
+</resources>
