@@ -1,0 +1,118 @@
+package fr.tonorg.autoliker
+
+import android.content.Context
+
+/**
+ * Configuration globale, mutable et persistée dans SharedPreferences.
+ *
+ * Les champs sont lus par [Human] (tirages aléatoires) et par [BotService] ; ils sont modifiés
+ * depuis [MainActivity]. Les champs sont @Volatile car le service (thread principal) et les tests
+ * peuvent les lire depuis d'autres contextes d'exécution.
+ *
+ * Cet objet ne touche à Android que dans [load] et [save] : tout le reste est testable en JVM pure.
+ */
+object BotConfig {
+
+    private const val PREFS = "autoliker_config"
+
+    /** Si vrai : le bot journalise ce qu'il ferait, sans jamais dispatcher de geste. */
+    @Volatile var dryRun: Boolean = false
+
+    /** Probabilité (0.0 à 1.0) de liker une vidéo après l'avoir regardée. */
+    @Volatile var likeProbability: Double = 0.68
+
+    /** Bornes de durée d'une session de travail, en minutes. */
+    @Volatile var sessionMinutesMin: Int = 3
+    @Volatile var sessionMinutesMax: Int = 26
+
+    /** Bornes de durée d'une pause entre deux sessions, en minutes. */
+    @Volatile var pauseMinutesMin: Int = 1
+    @Volatile var pauseMinutesMax: Int = 45
+
+    /**
+     * Plage horaire active : le bot travaille de [activeStartHour] (inclus) à [activeEndHour] (exclu).
+     * Exemple 8 → 23 : actif de 08:00 à 22:59. Si début > fin, la plage passe minuit (ex. 22 → 6).
+     * Si début == fin, le bot est actif 24 h/24.
+     */
+    @Volatile var activeStartHour: Int = 8
+    @Volatile var activeEndHour: Int = 23
+
+    /** Bornes du temps de visionnage avant décision, en millisecondes. */
+    @Volatile var watchMinMs: Long = 1_500L
+    @Volatile var watchMaxMs: Long = 30_000L
+
+    /** Pause manuelle (bouton de la notification). Volontairement non persistée. */
+    @Volatile var paused: Boolean = false
+
+    /** Remet toutes les valeurs par défaut (utilisé par les tests). */
+    fun resetDefaults() {
+        dryRun = false
+        likeProbability = 0.68
+        sessionMinutesMin = 3
+        sessionMinutesMax = 26
+        pauseMinutesMin = 1
+        pauseMinutesMax = 45
+        activeStartHour = 8
+        activeEndHour = 23
+        watchMinMs = 1_500L
+        watchMaxMs = 30_000L
+        paused = false
+    }
+
+    /** Ramène les valeurs dans des plages cohérentes (min <= max, probabilité dans [0, 1]...). */
+    fun sanitize() {
+        likeProbability = if (likeProbability.isNaN()) 0.68 else likeProbability.coerceIn(0.0, 1.0)
+        sessionMinutesMin = sessionMinutesMin.coerceAtLeast(1)
+        if (sessionMinutesMax < sessionMinutesMin) sessionMinutesMax = sessionMinutesMin
+        pauseMinutesMin = pauseMinutesMin.coerceAtLeast(1)
+        if (pauseMinutesMax < pauseMinutesMin) pauseMinutesMax = pauseMinutesMin
+        activeStartHour = activeStartHour.coerceIn(0, 24)
+        activeEndHour = activeEndHour.coerceIn(0, 24)
+        watchMinMs = watchMinMs.coerceAtLeast(200L)
+        if (watchMaxMs < watchMinMs) watchMaxMs = watchMinMs
+    }
+
+    /** Vrai si [hour] (0 à 23) est dans la plage horaire active. */
+    fun isActiveHour(hour: Int): Boolean {
+        val start = activeStartHour
+        val end = activeEndHour
+        return when {
+            start == end -> true
+            start < end -> hour >= start && hour < end
+            else -> hour >= start || hour < end
+        }
+    }
+
+    /** Charge la configuration depuis les SharedPreferences (valeurs par défaut si absentes). */
+    fun load(context: Context) {
+        val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        dryRun = p.getBoolean("dryRun", dryRun)
+        likeProbability = p.getString("likeProbability", null)?.toDoubleOrNull() ?: likeProbability
+        sessionMinutesMin = p.getInt("sessionMinutesMin", sessionMinutesMin)
+        sessionMinutesMax = p.getInt("sessionMinutesMax", sessionMinutesMax)
+        pauseMinutesMin = p.getInt("pauseMinutesMin", pauseMinutesMin)
+        pauseMinutesMax = p.getInt("pauseMinutesMax", pauseMinutesMax)
+        activeStartHour = p.getInt("activeStartHour", activeStartHour)
+        activeEndHour = p.getInt("activeEndHour", activeEndHour)
+        watchMinMs = p.getLong("watchMinMs", watchMinMs)
+        watchMaxMs = p.getLong("watchMaxMs", watchMaxMs)
+        sanitize()
+    }
+
+    /** Persiste la configuration courante. */
+    fun save(context: Context) {
+        sanitize()
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("dryRun", dryRun)
+            .putString("likeProbability", likeProbability.toString())
+            .putInt("sessionMinutesMin", sessionMinutesMin)
+            .putInt("sessionMinutesMax", sessionMinutesMax)
+            .putInt("pauseMinutesMin", pauseMinutesMin)
+            .putInt("pauseMinutesMax", pauseMinutesMax)
+            .putInt("activeStartHour", activeStartHour)
+            .putInt("activeEndHour", activeEndHour)
+            .putLong("watchMinMs", watchMinMs)
+            .putLong("watchMaxMs", watchMaxMs)
+            .apply()
+    }
+}

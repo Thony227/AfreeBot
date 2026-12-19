@@ -1,1 +1,52 @@
-# AfreeBot
+# AfreeBot (AutoLiker)
+
+Application Android native (Kotlin, zéro dépendance externe) qui like automatiquement les vidéos de l'app AFree (`com.arround.afree`) en pilotant son interface avec un `AccessibilityService` : appuis et glissements envoyés par `dispatchGesture()`, avec des durées, positions et trajectoires tirées de lois aléatoires.
+
+Aucun appel réseau, aucun token, aucun accès aux données d'AFree : uniquement des gestes tactiles.
+
+## Installation en 6 étapes
+
+1. **Compiler** : `./gradlew assembleDebug` (JDK 17 + SDK Android 35), ou télécharger l'APK debug depuis l'artefact de la CI GitHub (onglet *Actions*).
+2. **Installer** l'APK : `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+3. **Activer le service** : ouvrir AutoLiker → *Activer le service d'accessibilité* → AutoLiker → activer (sur Android 13+, si l'option est grisée : Paramètres → Applications → AutoLiker → ⋮ → *Autoriser les paramètres restreints*).
+4. **Exempter de la batterie** : bouton *Exempter de l'optimisation batterie*, puis autoriser.
+5. **Régler le ciblage** (voir ci-dessous) : éditer `Targets.kt` avec les identifiants de votre version d'AFree, puis recompiler. Faites d'abord un essai avec **Mode simulation** activé : le journal montre ce que le bot ferait, sans appuyer.
+6. **Lancer** : ouvrir AFree sur une vidéo. Le bot démarre seul, affiche une notification (compteur et bouton pause) et reprend après un redémarrage.
+
+## Ciblage : le seul fichier à ajuster
+
+`app/src/main/java/fr/tonorg/autoliker/Targets.kt` contient les viewId, libellés et coordonnées de repli (0.88 / 0.70 de la largeur / hauteur). La procédure de découverte des viewId avec `adb shell uiautomator dump` est documentée en commentaire en tête du fichier. **Les viewId fournis sont des candidats génériques, non vérifiés** : sans eux, le bot retombe sur les libellés puis sur les coordonnées de repli.
+
+## Comportement
+
+| Aspect | Modèle |
+|---|---|
+| Visionnage avant décision | lognormale, médiane ~9 s, bornée par `watchMinMs`/`watchMaxMs` (30 s max par défaut) |
+| Like | probabilité configurable (0,68 par défaut) ; un bouton déjà « liké » n'est jamais retouché |
+| Sessions / pauses | 3 à 26 min / 1 à 45 min (configurables) |
+| Plage horaire | 8 h → 23 h par défaut, passage de minuit géré |
+| Ratés | 4 % : appui à côté, appui doublé (puis vérification), retour arrière |
+| Appuis | durée 55–175 ms, décalage aléatoire, trajectoire courbe |
+| Glissements | courbe quadratique en 3 segments, vitesse, amplitude et point de départ variables |
+
+Les temporisations viennent toutes de `Human.kt` (gaussienne tronquée ou lognormale, graine injectable pour les tests).
+
+## Choix techniques et écarts à la spec
+
+- **Export du journal** : `FileProvider` appartient à AndroidX, ce qui contredit « zéro dépendance externe ». J'ai écrit un `ContentProvider` minimal en lecture seule (`LogProvider`, dans `Logger.kt`).
+- **Unités de temps** : les temporisations sont des paramètres de lois (médiane, sigma, bornes), jamais des délais fixes.
+- **Reprise au démarrage** : Android relance lui-même un service d'accessibilité activé ; `BootReceiver` journalise le redémarrage et notifie si le service a été désactivé.
+- **Détection de blocage** : empreinte du texte affiché, comparée sur trois cycles (inactive en mode simulation).
+- **Tests** : JUnit 4 est utilisé uniquement en `testImplementation` (hors APK).
+
+## Tests
+
+`./gradlew test` (tests JVM purs sur `Human` et la plage horaire).
+
+## Avis
+
+Usage personnel. L'automatisation de l'interface d'une application tierce peut être contraire à ses conditions d'utilisation : à votre charge.
+
+## Licence
+
+MIT

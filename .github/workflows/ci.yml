@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Le runner ubuntu-latest fournit déjà un SDK Android ; on accepte seulement les licences
+      # pour que Gradle puisse télécharger la plateforme 35 si elle manque.
+      - name: Accepter les licences du SDK Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tests unitaires JVM
+        run: ./gradlew test --stacktrace
+
+      - name: Build debug
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload de l'APK debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoliker-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

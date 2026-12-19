@@ -1,0 +1,488 @@
+package fr.tonorg.autoliker
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PointF
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import java.util.Calendar
+
+/**
+ * Service d'accessibilité : machine à états pilotée par un Handler du thread principal.
+ *
+ * Cycle : tick → fin de session ? → plage horaire ? → premier plan ? → regarder (durée aléatoire)
+ * → like éventuel → glissement → tick. Tous les appels aux API d'accessibilité se font sur le
+ * thread principal (Handler(Looper.getMainLooper()) et callbacks de gestes sur ce même Handler).
+ *
+ * Les gestes passent exclusivement par dispatchGesture() (voir Ui.kt).
+ */
+class BotService : AccessibilityService() {
+
+    companion object {
+        const val ACTION_TOGGLE_PAUSE = "fr.tonorg.autoliker.TOGGLE_PAUSE"
+        private const val CHANNEL_ID = "autoliker_status"
+        const val NOTIF_ID = 1001
+
+        /** Crée le canal de notification (idempotent). */
+        fun ensureChannel(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val channel = NotificationChannel(CHANNEL_ID, "État du bot", NotificationManager.IMPORTANCE_LOW)
+                channel.description = "Compteur d'actions et bouton pause"
+                nm.createNotificationChannel(channel)
+            }
+        }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val watchdogRunnable = Runnable { onWatchdog() }
+    private val pauseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            togglePause()
+        }
+    }
+
+    private var running = false
+    private var receiverRegistered = false
+
+    /** Génération courante : incrémentée à chaque récupération pour invalider les callbacks en attente. */
+    private var gen = 0
+
+    private var sessionEndAt = 0L
+    private var pauseUntil = 0L
+    private var offHours = false
+    private var watchdogArmed = false
+
+    private var actions = 0
+    private var likes = 0
+    private var events = 0
+
+    private var lastSignature = 0
+    private var sameScreenCount = 0
+
+    // ---------------------------------------------------------------------------------------
+    // Cycle de vie
+    // ---------------------------------------------------------------------------------------
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        BotConfig.load(this)
+        Logger.init(this)
+        handler.removeCallbacksAndMessages(null)
+        gen++
+        running = true
+        actions = 0
+        likes = 0
+        events = 0
+        sessionEndAt = 0L
+        pauseUntil = 0L
+        offHours = false
+        sameScreenCount = 0
+        lastSignature = 0
+        ensureChannel(this)
+        registerPauseReceiver()
+        Logger.log("service", null, null, 0, "connected dryRun=${BotConfig.dryRun}")
+        updateNotification()
+        armWatchdog()
+        later(Human.settle()) { tick() }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // On ne réagit pas aux événements (le cycle est piloté par le Handler) ; on les compte
+        // pour les statistiques écrites dans le journal à chaque fin de session.
+        if (event != null) events++
+    }
+
+    override fun onInterrupt() {
+        Logger.log("service", null, null, 0, "interrupted")
+    }
+
+    override fun onDestroy() {
+        running = false
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(pauseReceiver)
+            } catch (e: IllegalArgumentException) {
+                // Déjà désenregistré.
+            }
+            receiverRegistered = false
+        }
+        getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+        Logger.log("service", null, null, 0, "destroyed actions=$actions likes=$likes")
+        super.onDestroy()
+    }
+
+    private fun registerPauseReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter(ACTION_TOGGLE_PAUSE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pauseReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(pauseReceiver, filter)
+        }
+        receiverRegistered = true
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Planification
+    // ---------------------------------------------------------------------------------------
+
+    /** Programme [block] après [delayMs], sauf si le service s'est arrêté ou a été réinitialisé entre-temps. */
+    private fun later(delayMs: Long, block: () -> Unit) {
+        val g = gen
+        handler.postDelayed({
+            if (running && g == gen) block()
+        }, delayMs.coerceAtLeast(1L))
+    }
+
+    /** Prochaine vérification d'état quand le bot ne travaille pas (pause, hors plage, pause manuelle). */
+    private fun idleTick(maxMs: Long = Long.MAX_VALUE) {
+        disarmWatchdog()
+        later(minOf(maxMs, Human.idle())) { tick() }
+    }
+
+    private fun armWatchdog() {
+        handler.removeCallbacks(watchdogRunnable)
+        handler.postDelayed(watchdogRunnable, Human.watchdog())
+        watchdogArmed = true
+    }
+
+    private fun disarmWatchdog() {
+        handler.removeCallbacks(watchdogRunnable)
+        watchdogArmed = false
+    }
+
+    /** Un geste ou une étape vient d'aboutir : on repousse le watchdog. */
+    private fun markProgress() {
+        if (running) armWatchdog()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Machine à états
+    // ---------------------------------------------------------------------------------------
+
+    private fun tick() {
+        if (!running) return
+        val now = System.currentTimeMillis()
+
+        if (BotConfig.paused) {
+            idleTick()
+            return
+        }
+        if (now < pauseUntil) {
+            idleTick(pauseUntil - now)
+            return
+        }
+
+        // Fin de session → pause.
+        if (sessionEndAt == 0L) {
+            sessionEndAt = now + Human.session()
+            Logger.log("session", null, null, sessionEndAt - now, "start")
+        }
+        if (now >= sessionEndAt) {
+            val pause = Human.pause()
+            pauseUntil = now + pause
+            sessionEndAt = 0L
+            Logger.log("pause", null, null, pause, "session-end actions=$actions likes=$likes events=$events")
+            updateNotification()
+            idleTick(pause)
+            return
+        }
+
+        // Plage horaire active.
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (!BotConfig.isActiveHour(hour)) {
+            if (!offHours) {
+                offHours = true
+                Logger.log("sleep", null, null, 0, "hors plage horaire (heure=$hour)")
+                updateNotification()
+            }
+            idleTick()
+            return
+        }
+        if (offHours) {
+            offHours = false
+            Logger.log("wake", null, null, 0, "dans la plage horaire (heure=$hour)")
+            updateNotification()
+        }
+
+        if (!watchdogArmed) armWatchdog()
+
+        // Application cible au premier plan ?
+        if (!isTargetForeground()) {
+            bringToFront()
+            later(Human.settle()) { tick() }
+            return
+        }
+
+        updateNotification()
+        later(Human.watch()) { act() }
+    }
+
+    /** Fin du visionnage : décide du like, puis glisse vers la vidéo suivante. */
+    private fun act() {
+        if (BotConfig.paused) {
+            idleTick()
+            return
+        }
+        if (checkStuck()) return
+
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels
+        val h = dm.heightPixels
+        val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
+
+        if (!Human.likes()) {
+            Logger.log("decision", null, null, 0, "no-like")
+            scrollThen(w, h, slip == Slip.BACK)
+            return
+        }
+
+        when (val target = findLikeTarget()) {
+            is LikeTarget.AlreadyLiked -> {
+                Logger.log("decision", null, null, 0, "already-liked")
+                scrollThen(w, h, slip == Slip.BACK)
+            }
+            is LikeTarget.Found -> {
+                val r = target.rect
+                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, w, h)
+            }
+            is LikeTarget.NotFound -> {
+                val fx = (w * Targets.FALLBACK_X_FRACTION).toFloat()
+                val fy = (h * Targets.FALLBACK_Y_FRACTION).toFloat()
+                like(fx, fy, Targets.MIN_NODE_PX * 2, "fallback", slip, w, h)
+            }
+        }
+    }
+
+    /**
+     * Détection de blocage : si le contenu de l'écran est identique sur trois cycles de suite
+     * (les glissements n'ont rien changé), on tente une récupération. Inactif en mode simulation
+     * puisqu'aucun geste n'y est envoyé.
+     */
+    private fun checkStuck(): Boolean {
+        if (BotConfig.dryRun) return false
+        val signature = screenSignature()
+        if (signature != 0 && signature == lastSignature) sameScreenCount++ else sameScreenCount = 0
+        lastSignature = signature
+        if (sameScreenCount >= 3) {
+            sameScreenCount = 0
+            lastSignature = 0
+            Logger.log("stuck", null, null, 0, "même écran sur 3 cycles : récupération")
+            recover()
+            return true
+        }
+        return false
+    }
+
+    /** Applique le like (avec le raté éventuel), puis enchaîne sur le glissement. */
+    private fun like(x: Float, y: Float, size: Int, how: String, slip: Slip, w: Int, h: Int) {
+        val finish: () -> Unit = {
+            likes++
+            updateNotification()
+            scrollThen(w, h, slip == Slip.BACK)
+        }
+        when (slip) {
+            Slip.MISS -> {
+                val off = Human.missOffset(size.toDouble())
+                press(x + off.first.toFloat(), y + off.second.toFloat(), "like-miss:$how") {
+                    later(Human.gap()) {
+                        press(x, y, "like:$how") { finish() }
+                    }
+                }
+            }
+            Slip.DOUBLE -> {
+                press(x, y, "like:$how") {
+                    later(Human.doubleGap()) {
+                        press(x, y, "like-double:$how") {
+                            later(Human.gap()) { repairDouble(x, y, how, finish) }
+                        }
+                    }
+                }
+            }
+            else -> press(x, y, "like:$how") { finish() }
+        }
+    }
+
+    /**
+     * Après un appui doublé (deux bascules : liké puis non liké), on relit l'état : si le bouton
+     * indique "déjà liké", c'est bon ; sinon on re-tape une fois pour revenir à l'état liké.
+     */
+    private fun repairDouble(x: Float, y: Float, how: String, finish: () -> Unit) {
+        if (findLikeTarget() is LikeTarget.AlreadyLiked) {
+            Logger.log("verify", x, y, 0, "liked-after-double")
+            finish()
+        } else {
+            Logger.log("verify", x, y, 0, "not-liked-after-double : nouvel appui")
+            press(x, y, "like-repair:$how") { finish() }
+        }
+    }
+
+    /** Glissement vers la vidéo suivante (avec retour arrière éventuel), puis retour au tick. */
+    private fun scrollThen(w: Int, h: Int, back: Boolean) {
+        later(Human.gap()) {
+            swipe(w, h, true, "swipe") {
+                if (back) {
+                    later(Human.gap()) {
+                        swipe(w, h, false, "swipe-back") {
+                            later(Human.gap()) {
+                                swipe(w, h, true, "swipe") { endCycle() }
+                            }
+                        }
+                    }
+                } else {
+                    endCycle()
+                }
+            }
+        }
+    }
+
+    private fun endCycle() {
+        later(Human.gap()) { tick() }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Gestes (journalisation + mode simulation)
+    // ---------------------------------------------------------------------------------------
+
+    private fun press(x: Float, y: Float, label: String, done: () -> Unit) {
+        val ms = Human.press()
+        if (BotConfig.dryRun) {
+            Logger.log("$label[dry]", x, y, ms, "simulated")
+            actions++
+            markProgress()
+            updateNotification()
+            done()
+            return
+        }
+        val g = gen
+        val holder = arrayOfNulls<PointF>(1)
+        holder[0] = tap(x, y, ms) { ok ->
+            if (running && g == gen) {
+                val p = holder[0]
+                Logger.log(label, p?.x ?: x, p?.y ?: y, ms, if (ok) "ok" else "failed")
+                actions++
+                if (ok) markProgress()
+                updateNotification()
+                done()
+            }
+        }
+    }
+
+    private fun swipe(w: Int, h: Int, up: Boolean, label: String, done: () -> Unit) {
+        if (BotConfig.dryRun) {
+            Logger.log("$label[dry]", w / 2f, h / 2f, 0, "simulated")
+            actions++
+            markProgress()
+            updateNotification()
+            done()
+            return
+        }
+        val g = gen
+        val holder = arrayOfNulls<SwipePlan>(1)
+        val callback: (Boolean) -> Unit = { ok ->
+            if (running && g == gen) {
+                val plan = holder[0]
+                val detail = if (plan == null) "" else " -> (${plan.x1.toInt()}, ${plan.y1.toInt()})"
+                Logger.log(label, plan?.x0, plan?.y0, plan?.totalMs ?: 0L, (if (ok) "ok" else "failed") + detail)
+                actions++
+                if (ok) markProgress()
+                updateNotification()
+                done()
+            }
+        }
+        holder[0] = if (up) swipeUp(h, w, callback) else swipeDown(h, w, callback)
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Premier plan, récupération, watchdog
+    // ---------------------------------------------------------------------------------------
+
+    private fun isTargetForeground(): Boolean =
+        withRoot { it.packageName?.toString() == Targets.PACKAGE } ?: false
+
+    /** Remet l'application cible au premier plan via son intent de lancement. */
+    private fun bringToFront() {
+        val intent = packageManager.getLaunchIntentForPackage(Targets.PACKAGE)
+        if (intent == null) {
+            Logger.log("foreground", null, null, 0, "application cible introuvable (${Targets.PACKAGE})")
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+            Logger.log("foreground", null, null, 0, "launch-intent envoyé")
+        } catch (e: Exception) {
+            Logger.log("foreground", null, null, 0, "échec : ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Annule tout ce qui est en attente, remet l'app au premier plan et repart sur un tick. */
+    private fun recover() {
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        bringToFront()
+        armWatchdog()
+        later(Human.settle()) { tick() }
+    }
+
+    private fun onWatchdog() {
+        if (!running) return
+        watchdogArmed = false
+        Logger.log("watchdog", null, null, 0, "aucune progression : récupération")
+        recover()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Notification persistante
+    // ---------------------------------------------------------------------------------------
+
+    private fun togglePause() {
+        BotConfig.paused = !BotConfig.paused
+        Logger.log("pause", null, null, 0, if (BotConfig.paused) "manuelle" else "reprise")
+        updateNotification()
+    }
+
+    private fun updateNotification() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val state = when {
+            BotConfig.paused -> "en pause"
+            System.currentTimeMillis() < pauseUntil -> "pause entre sessions"
+            offHours -> "hors plage horaire"
+            else -> "actif"
+        }
+        val mode = if (BotConfig.dryRun) " · simulation" else ""
+        val toggleLabel = if (BotConfig.paused) "Reprendre" else "Pause"
+        val toggleIcon = if (BotConfig.paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val toggle = PendingIntent.getBroadcast(
+            this, 0, Intent(ACTION_TOGGLE_PAUSE).setPackage(packageName), flags,
+        )
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
+        val action = Notification.Action.Builder(
+            Icon.createWithResource(this, toggleIcon), toggleLabel, toggle,
+        ).build()
+        val notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("AutoLiker : $state$mode")
+            .setContentText("$actions actions · $likes likes")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .addAction(action)
+            .build()
+        nm.notify(NOTIF_ID, notification)
+    }
+}
