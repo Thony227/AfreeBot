@@ -254,6 +254,9 @@ class MainActivity : Activity() {
                 BotConfig.save(this@MainActivity)
             }
         })
+        settings.addView(slider("Force du glissement", 1, 5, BotConfig.swipeStrength, { "$it / 5" }) {
+            BotConfig.swipeStrength = it
+        })
         settings.addView(slider("Probabilité de like", 0, 100, (BotConfig.likeProbability * 100).toInt(), { "$it %" }) {
             BotConfig.likeProbability = it / 100.0
         })

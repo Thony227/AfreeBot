@@ -25,6 +25,9 @@ object BotConfig {
     @Volatile var watchMedianMs: Long = 9_000L
     @Volatile var gapScale: Double = 1.0
 
+    /** Force du glissement vers la vidéo suivante, de 1 (doux) à 5 (très fort) : distance et vivacité. */
+    @Volatile var swipeStrength: Int = 4
+
     /** Préréglage de vitesse : 0 = Lent (spec), 1 = Normal, 2 = Rapide. */
     @Volatile var speed: Int = 0
 
@@ -86,6 +89,7 @@ object BotConfig {
         autoResume = false
         mode = MODE_SHORTS
         applySpeed(0)
+        swipeStrength = 4
     }
 
     /** Ramène les valeurs dans des plages cohérentes (min <= max, probabilité dans [0, 1]...). */
@@ -127,6 +131,7 @@ object BotConfig {
         watchMaxMs = p.getLong("watchMaxMs", watchMaxMs)
         autoResume = p.getBoolean("autoResume", autoResume)
         mode = p.getInt("mode", mode).coerceIn(MODE_SHORTS, MODE_VIDEOS)
+        swipeStrength = p.getInt("swipeStrength", swipeStrength).coerceIn(1, 5)
         if (p.contains("speed")) {
             speed = p.getInt("speed", speed).coerceIn(0, 2)
             watchMedianMs = p.getLong("watchMedianMs", watchMedianMs)
@@ -154,6 +159,7 @@ object BotConfig {
             .putLong("watchMaxMs", watchMaxMs)
             .putBoolean("autoResume", autoResume)
             .putInt("mode", mode)
+            .putInt("swipeStrength", swipeStrength)
             .putInt("speed", speed)
             .putLong("watchMedianMs", watchMedianMs)
             .putString("gapScale", gapScale.toString())

@@ -122,14 +122,19 @@ private fun AccessibilityService.swipe(
     strong: Boolean = false,
 ): SwipePlan {
     val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
+    // Glissement vers le haut (vidéo suivante) : distance et vivacité dépendent de la force réglée
+    // (1 à 5). À 4 : environ 65 % de la hauteur en ~160 ms, soit plus que la moitié d'une page de Shorts,
+    // ce qui suffit à changer de vidéo même si le lecteur ignore l'élan.
+    val strength = if (strong) 5 else BotConfig.swipeStrength
+    val upLength = 0.45 + 0.05 * strength + Human.jitter(0.03)
+    val isNext = up && !refresh
     val y0Frac = when {
         refresh -> Human.gauss(0.20, 0.03, 0.12, 0.28)
-        up && strong -> Human.gauss(0.78, 0.02, 0.72, 0.82)
-        up -> Human.gauss(0.72, 0.04, 0.62, 0.80)
+        isNext -> (upLength + 0.13 + Human.jitter(0.02)).coerceIn(0.66, 0.82)
         else -> Human.gauss(0.30, 0.04, 0.18, 0.40)
     }
     val y0 = (h * y0Frac).toFloat()
-    val lengthFrac = if (strong) Human.gauss(0.60, 0.03, 0.52, 0.68) else Human.gauss(0.50, 0.05, 0.40, 0.62)
+    val lengthFrac = if (isNext) upLength else Human.gauss(0.50, 0.05, 0.40, 0.62)
     val length = (h * lengthFrac).toFloat()
     val minY = h * 0.05f
     val maxY = h * 0.95f
@@ -144,7 +149,7 @@ private fun AccessibilityService.swipe(
     val c1y = (y0 + dy * Human.uniform(0.25, 0.40)).toFloat().coerceIn(minY, maxY)
     val c2x = (x1 + Human.jitter(w * 0.07)).toFloat().coerceIn(2f, w - 2f)
     val c2y = (y0 + dy * Human.uniform(0.60, 0.80)).toFloat().coerceIn(minY, maxY)
-    val totalMs = if (strong) Human.gauss(150.0, 20.0, 110.0, 190.0).toLong() else Human.swipeMs()
+    val totalMs = if (isNext) max(90.0, 305.0 - 36.0 * strength + Human.jitter(30.0)).toLong() else Human.swipeMs()
     val path = Path().apply {
         moveTo(x0, y0)
         cubicTo(c1x, c1y, c2x, c2y, x1, y1)
