@@ -416,7 +416,7 @@ class MainActivity : Activity() {
     }
 
     private fun isServiceEnabled(): Boolean {
-        val setting = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SETTINGS)
+        val setting = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             ?: return false
         return setting.contains("$packageName/")
     }
