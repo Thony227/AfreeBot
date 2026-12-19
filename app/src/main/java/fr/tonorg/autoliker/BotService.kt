@@ -577,7 +577,7 @@ class BotService : AccessibilityService() {
                     if (before != 0 && after == before) {
                         Logger.log("swipe-retry", null, null, 0, "écran inchangé : nouveau glissement")
                         overlay.message("↻ Nouveau glissement")
-                        swipe(w, h, true, "swipe-retry") { afterSwipe(w, h, back) }
+                        swipe(w, h, true, "swipe-retry", strong = true) { afterSwipe(w, h, back) }
                     } else {
                         afterSwipe(w, h, back)
                     }
@@ -635,7 +635,7 @@ class BotService : AccessibilityService() {
         holder[0]?.let { overlay.tap(it.x, it.y) }
     }
 
-    private fun swipe(w: Int, h: Int, up: Boolean, label: String, done: () -> Unit) {
+    private fun swipe(w: Int, h: Int, up: Boolean, label: String, strong: Boolean = false, done: () -> Unit) {
         if (BotConfig.dryRun) {
             Logger.log("$label[dry]", w / 2f, h / 2f, 0, "simulated")
             actions++
@@ -657,7 +657,7 @@ class BotService : AccessibilityService() {
                 done()
             }
         }
-        holder[0] = if (up) swipeUp(h, w, callback) else swipeDown(h, w, callback)
+        holder[0] = if (up) swipeUp(h, w, callback, strong) else swipeDown(h, w, callback)
     }
 
     // ---------------------------------------------------------------------------------------

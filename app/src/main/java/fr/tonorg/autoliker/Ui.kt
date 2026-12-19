@@ -102,8 +102,8 @@ fun AccessibilityService.tap(x: Float, y: Float, ms: Long, done: (Boolean) -> Un
 }
 
 /** Glissement vers le haut (vidéo suivante) : courbe, vitesse et amplitude variables. */
-fun AccessibilityService.swipeUp(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
-    swipe(h, w, true, done)
+fun AccessibilityService.swipeUp(h: Int, w: Int, done: (Boolean) -> Unit, strong: Boolean = false): SwipePlan =
+    swipe(h, w, true, done, strong = strong)
 
 /** Glissement vers le bas (vidéo précédente), même modèle que [swipeUp]. */
 fun AccessibilityService.swipeDown(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
@@ -119,55 +119,37 @@ private fun AccessibilityService.swipe(
     up: Boolean,
     done: (Boolean) -> Unit,
     refresh: Boolean = false,
+    strong: Boolean = false,
 ): SwipePlan {
     val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
     val y0Frac = when {
         refresh -> Human.gauss(0.20, 0.03, 0.12, 0.28)
+        up && strong -> Human.gauss(0.78, 0.02, 0.72, 0.82)
         up -> Human.gauss(0.72, 0.04, 0.62, 0.80)
         else -> Human.gauss(0.30, 0.04, 0.18, 0.40)
     }
     val y0 = (h * y0Frac).toFloat()
-    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.50, 0.05, 0.40, 0.62)
+    val lengthFrac = if (strong) Human.gauss(0.60, 0.03, 0.52, 0.68) else Human.gauss(0.50, 0.05, 0.40, 0.62)
     val length = (h * lengthFrac).toFloat()
     val minY = h * 0.05f
     val maxY = h * 0.95f
     val y1 = (if (up) y0 - length else y0 + length).coerceIn(minY, maxY)
     val x1 = (x0 + Human.jitter(w * 0.06)).toFloat().coerceIn(2f, w - 2f)
-    // Point de contrôle de la courbe quadratique : écarté latéralement de la ligne droite.
-    val cx = ((x0 + x1) / 2f + Human.jitter(w * 0.09).toFloat()).coerceIn(2f, w - 2f)
-    val cy = ((y0 + y1) / 2f + Human.jitter(h * 0.02).toFloat()).coerceIn(minY, maxY)
 
-    // Point de la courbe pour un couple de paramètres (blossom d'une Bézier quadratique) :
-    // bl(t, t) est un point de la courbe, bl(t0, t1) est le point de contrôle du sous-arc [t0, t1].
-    fun bl(u: Double, v: Double): PointF {
-        val a = (1 - u) * (1 - v)
-        val b = (1 - u) * v + u * (1 - v)
-        val c = u * v
-        return PointF((a * x0 + b * cx + c * x1).toFloat(), (a * y0 + b * cy + c * y1).toFloat())
+    // UN SEUL trait (comme l'appui, qui fonctionne) le long d'une Bézier cubique en S léger.
+    // Les gestes à segments enchaînés (willContinue) sont ignorés ou coupés par certains téléphones
+    // (constaté sur un Realme 6 Pro) : le doigt serait relevé entre deux segments.
+    val dy = y1 - y0
+    val c1x = (x0 + Human.jitter(w * 0.07)).toFloat().coerceIn(2f, w - 2f)
+    val c1y = (y0 + dy * Human.uniform(0.25, 0.40)).toFloat().coerceIn(minY, maxY)
+    val c2x = (x1 + Human.jitter(w * 0.07)).toFloat().coerceIn(2f, w - 2f)
+    val c2y = (y0 + dy * Human.uniform(0.60, 0.80)).toFloat().coerceIn(minY, maxY)
+    val totalMs = if (strong) Human.gauss(150.0, 20.0, 110.0, 190.0).toLong() else Human.swipeMs()
+    val path = Path().apply {
+        moveTo(x0, y0)
+        cubicTo(c1x, c1y, c2x, c2y, x1, y1)
     }
-
-    // Trois segments aux bornes aléatoires : la vitesse varie (départ lent, milieu rapide, fin lente).
-    // Profil qui ACCÉLÈRE : départ lent, doigt lâché à pleine vitesse. Un lecteur de Shorts (pager)
-    // ne change de vidéo que sur un geste rapide au lâcher ou une très longue distance.
-    val t = doubleArrayOf(0.0, Human.uniform(0.14, 0.24), Human.uniform(0.48, 0.60), 1.0)
-    val totalMs = Human.swipeMs()
-    val s1 = Human.gauss(0.40, 0.04, 0.32, 0.50)
-    val s3 = Human.gauss(0.30, 0.04, 0.22, 0.38)
-    val s2 = max(0.12, 1.0 - s1 - s3)
-    val shares = doubleArrayOf(s1, s2, s3)
-    val sum = s1 + s2 + s3
-    val segments = ArrayList<Segment>(3)
-    for (i in 0 until 3) {
-        val p0 = bl(t[i], t[i])
-        val ctrl = bl(t[i], t[i + 1])
-        val p1 = bl(t[i + 1], t[i + 1])
-        val path = Path().apply {
-            moveTo(p0.x, p0.y)
-            quadTo(ctrl.x, ctrl.y, p1.x, p1.y)
-        }
-        segments.add(Segment(path, max(8L, (totalMs * shares[i] / sum).toLong())))
-    }
-    dispatchSegments(segments, done)
+    dispatchSegments(listOf(Segment(path, max(8L, totalMs))), done)
     return SwipePlan(x0, y0, x1, y1, totalMs)
 }
 
