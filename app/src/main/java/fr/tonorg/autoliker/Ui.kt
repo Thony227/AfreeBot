@@ -123,11 +123,11 @@ private fun AccessibilityService.swipe(
     val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
     val y0Frac = when {
         refresh -> Human.gauss(0.20, 0.03, 0.12, 0.28)
-        up -> Human.gauss(0.68, 0.05, 0.55, 0.77)
+        up -> Human.gauss(0.72, 0.04, 0.62, 0.80)
         else -> Human.gauss(0.30, 0.04, 0.18, 0.40)
     }
     val y0 = (h * y0Frac).toFloat()
-    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.36, 0.05, 0.26, 0.48)
+    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.50, 0.05, 0.40, 0.62)
     val length = (h * lengthFrac).toFloat()
     val minY = h * 0.05f
     val maxY = h * 0.95f
@@ -147,10 +147,12 @@ private fun AccessibilityService.swipe(
     }
 
     // Trois segments aux bornes aléatoires : la vitesse varie (départ lent, milieu rapide, fin lente).
-    val t = doubleArrayOf(0.0, Human.uniform(0.16, 0.32), Human.uniform(0.62, 0.82), 1.0)
+    // Profil qui ACCÉLÈRE : départ lent, doigt lâché à pleine vitesse. Un lecteur de Shorts (pager)
+    // ne change de vidéo que sur un geste rapide au lâcher ou une très longue distance.
+    val t = doubleArrayOf(0.0, Human.uniform(0.14, 0.24), Human.uniform(0.48, 0.60), 1.0)
     val totalMs = Human.swipeMs()
-    val s1 = Human.gauss(0.36, 0.05, 0.25, 0.50)
-    val s3 = Human.gauss(0.32, 0.05, 0.20, 0.45)
+    val s1 = Human.gauss(0.40, 0.04, 0.32, 0.50)
+    val s3 = Human.gauss(0.30, 0.04, 0.22, 0.38)
     val s2 = max(0.12, 1.0 - s1 - s3)
     val shares = doubleArrayOf(s1, s2, s3)
     val sum = s1 + s2 + s3

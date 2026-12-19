@@ -242,6 +242,8 @@ class MainActivity : Activity() {
         settings.addView(title("RÉGLAGES"))
         settings.addView(body("Onglet à traiter", 14f))
         settings.addView(modeSelector())
+        settings.addView(body("Vitesse", 14f))
+        settings.addView(speedSelector())
         settings.addView(Switch(this).apply {
             text = "Mode simulation (journalise sans appuyer)"
             setTextColor(color(R.color.text))
@@ -353,6 +355,37 @@ class MainActivity : Activity() {
         row.addView(modeShorts)
         row.addView(modeVideos)
         refreshModeButtons()
+        return row
+    }
+
+    /** Trois boutons exclusifs : Lent (très posé), Normal, Rapide. Recrée l'écran pour rafraîchir les curseurs. */
+    private fun speedSelector(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val labels = listOf("Lent", "Normal", "Rapide")
+        labels.forEachIndexed { i, label ->
+            row.addView(Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                stateListAnimator = null
+                background = if (BotConfig.speed == i) gradient(color(R.color.pink), color(R.color.orange), 14)
+                else rounded(color(R.color.card_stroke), 14)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (i > 0) leftMargin = dp(6)
+                }
+                setOnClickListener {
+                    if (BotConfig.speed != i) {
+                        BotConfig.applySpeed(i)
+                        BotConfig.save(this@MainActivity)
+                        recreate()
+                    }
+                }
+            })
+        }
         return row
     }
 

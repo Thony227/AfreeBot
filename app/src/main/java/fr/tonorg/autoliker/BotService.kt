@@ -569,17 +569,33 @@ class BotService : AccessibilityService() {
     /** Glissement vers la vidéo suivante (avec retour arrière éventuel), puis retour au tick. */
     private fun scrollThen(w: Int, h: Int, back: Boolean) {
         later(Human.gap()) {
+            val before = if (BotConfig.dryRun) 0 else screenSignature()
             swipe(w, h, true, "swipe") {
-                if (back) {
-                    later(Human.gap()) {
-                        swipe(w, h, false, "swipe-back") {
-                            later(Human.gap()) {
-                                swipe(w, h, true, "swipe") { endCycle() }
-                            }
-                        }
+                // Vérifie que la vidéo a bien changé ; sinon un second glissement, plus franc.
+                later(Human.press() + 350L) {
+                    val after = if (before == 0) 0 else screenSignature()
+                    if (before != 0 && after == before) {
+                        Logger.log("swipe-retry", null, null, 0, "écran inchangé : nouveau glissement")
+                        overlay.message("↻ Nouveau glissement")
+                        swipe(w, h, true, "swipe-retry") { afterSwipe(w, h, back) }
+                    } else {
+                        afterSwipe(w, h, back)
                     }
-                } else {
-                    endCycle()
+                }
+            }
+        }
+    }
+
+    private fun afterSwipe(w: Int, h: Int, back: Boolean) {
+        if (!back) {
+            endCycle()
+            return
+        }
+        // Raté volontaire : retour arrière vers la vidéo précédente, puis nouveau passage à la suivante.
+        later(Human.gap()) {
+            swipe(w, h, false, "swipe-back") {
+                later(Human.gap()) {
+                    swipe(w, h, true, "swipe") { endCycle() }
                 }
             }
         }

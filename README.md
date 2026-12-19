@@ -26,13 +26,13 @@ Aucun appel réseau, aucun token, aucun accès aux données d'AFree : uniquement
 
 | Aspect | Modèle |
 |---|---|
-| Visionnage avant décision | lognormale, médiane ~9 s, bornée par `watchMinMs`/`watchMaxMs` (30 s max par défaut) |
+| Visionnage avant décision | lognormale, bornée par `watchMinMs`/`watchMaxMs`. Vitesse réglable : **Lent** (médiane 9 s, la spec d'origine), **Normal** (4 s, défaut à la première utilisation), **Rapide** (1,5 s) |
 | Like | probabilité configurable (0,68 par défaut) ; un bouton déjà « liké » n'est jamais retouché |
 | Sessions / pauses | 3 à 26 min / 1 à 45 min (configurables) |
 | Plage horaire | 8 h → 23 h par défaut, passage de minuit géré |
 | Ratés | 4 % : appui à côté, appui doublé (puis vérification), retour arrière |
 | Appuis | durée 55–175 ms, décalage aléatoire, trajectoire courbe |
-| Glissements | courbe quadratique en 3 segments, vitesse, amplitude et point de départ variables |
+| Glissements | courbe quadratique en 3 segments qui accélèrent (le doigt est lâché à pleine vitesse, indispensable pour changer de Short), amplitude et départ variables ; un second glissement est tenté si l'écran n'a pas changé |
 
 Les temporisations viennent toutes de `Human.kt` (gaussienne tronquée ou lognormale, graine injectable pour les tests).
 

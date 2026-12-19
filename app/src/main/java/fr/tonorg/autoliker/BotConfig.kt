@@ -21,6 +21,23 @@ object BotConfig {
 
     @Volatile var mode: Int = MODE_SHORTS
 
+    /** Médiane du temps de visionnage (ms) et échelle des pauses entre gestes (1.0 = rythme humain posé). */
+    @Volatile var watchMedianMs: Long = 9_000L
+    @Volatile var gapScale: Double = 1.0
+
+    /** Préréglage de vitesse : 0 = Lent (spec), 1 = Normal, 2 = Rapide. */
+    @Volatile var speed: Int = 0
+
+    /** Applique un préréglage de vitesse (médiane de visionnage, bornes, pauses entre gestes). */
+    fun applySpeed(level: Int) {
+        speed = level.coerceIn(0, 2)
+        when (speed) {
+            0 -> { watchMedianMs = 9_000L; watchMinMs = 1_500L; watchMaxMs = 30_000L; gapScale = 1.0 }
+            1 -> { watchMedianMs = 4_000L; watchMinMs = 1_000L; watchMaxMs = 15_000L; gapScale = 0.7 }
+            else -> { watchMedianMs = 1_500L; watchMinMs = 500L; watchMaxMs = 6_000L; gapScale = 0.45 }
+        }
+    }
+
     /** Si vrai : le bot journalise ce qu'il ferait, sans jamais dispatcher de geste. */
     @Volatile var dryRun: Boolean = false
 
@@ -68,6 +85,7 @@ object BotConfig {
         paused = false
         autoResume = false
         mode = MODE_SHORTS
+        applySpeed(0)
     }
 
     /** Ramène les valeurs dans des plages cohérentes (min <= max, probabilité dans [0, 1]...). */
@@ -109,6 +127,14 @@ object BotConfig {
         watchMaxMs = p.getLong("watchMaxMs", watchMaxMs)
         autoResume = p.getBoolean("autoResume", autoResume)
         mode = p.getInt("mode", mode).coerceIn(MODE_SHORTS, MODE_VIDEOS)
+        if (p.contains("speed")) {
+            speed = p.getInt("speed", speed).coerceIn(0, 2)
+            watchMedianMs = p.getLong("watchMedianMs", watchMedianMs)
+            gapScale = p.getString("gapScale", null)?.toDoubleOrNull() ?: gapScale
+        } else {
+            // Première utilisation : rythme "Normal" (plus rapide que la spec d'origine, réglable).
+            applySpeed(1)
+        }
         sanitize()
     }
 
@@ -128,6 +154,9 @@ object BotConfig {
             .putLong("watchMaxMs", watchMaxMs)
             .putBoolean("autoResume", autoResume)
             .putInt("mode", mode)
+            .putInt("speed", speed)
+            .putLong("watchMedianMs", watchMedianMs)
+            .putString("gapScale", gapScale.toString())
             .apply()
     }
 }

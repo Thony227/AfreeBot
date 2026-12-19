@@ -39,7 +39,6 @@ object Human {
     const val SLIP_RATE = 0.04
 
     // Paramètres des lois de tirage (ce sont des paramètres de distribution, pas des durées fixes).
-    private const val WATCH_MEDIAN_MS = 9_000.0
     private const val WATCH_SIGMA = 0.7
 
     private val lock = Any()
@@ -99,16 +98,18 @@ object Human {
      * [BotConfig.watchMinMs] et [BotConfig.watchMaxMs] (queue jusqu'à ~30 s par défaut).
      */
     fun watch(): Long {
-        val lo = BotConfig.watchMinMs.toDouble()
+        val median = BotConfig.watchMedianMs.toDouble()
+        // La borne basse ne dépasse jamais la moitié de la médiane, sinon la loi serait écrasée contre elle.
+        val lo = min(BotConfig.watchMinMs.toDouble(), median * 0.5)
         val hi = max(lo, BotConfig.watchMaxMs.toDouble())
-        return lognormal(WATCH_MEDIAN_MS, WATCH_SIGMA, lo, hi).toLong()
+        return lognormal(median, WATCH_SIGMA, lo, hi).toLong()
     }
 
     /** Durée d'un appui : 55 à 175 ms, centrée autour de 100 ms. */
     fun press(): Long = gauss(100.0, 24.0, 55.0, 175.0).toLong()
 
     /** Délai entre deux actions : 320 à 4500 ms, plutôt court avec une queue longue. */
-    fun gap(): Long = lognormal(1_100.0, 0.65, 320.0, 4_500.0).toLong()
+    fun gap(): Long = lognormal(1_100.0 * BotConfig.gapScale, 0.65, 320.0, 4_500.0).toLong()
 
     /** Décalage aléatoire symétrique dans [-amplitude, +amplitude] (gaussienne tronquée). */
     fun jitter(amplitude: Double): Double =
@@ -161,8 +162,8 @@ object Human {
     /** Temps laissé à l'application pour se stabiliser (lancement, retour au premier plan). */
     fun settle(): Long = lognormal(3_500.0, 0.4, 2_000.0, 9_000.0).toLong()
 
-    /** Durée totale d'un glissement : 160 à 560 ms. */
-    fun swipeMs(): Long = gauss(300.0, 70.0, 160.0, 560.0).toLong()
+    /** Durée totale d'un glissement : 140 à 330 ms (assez vif pour être pris pour un "fling"). */
+    fun swipeMs(): Long = gauss(215.0, 40.0, 140.0, 330.0).toLong()
 
     /** Intervalle entre les deux appuis d'un appui doublé : 70 à 260 ms. */
     fun doubleGap(): Long = gauss(130.0, 35.0, 70.0, 260.0).toLong()
