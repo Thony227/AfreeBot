@@ -71,6 +71,12 @@ class BotService : AccessibilityService() {
     private var refreshes = 0
     private var stuckRefreshes = 0
 
+    /** Retour visuel (anneaux sur les appuis, bandeau de statut). */
+    private val overlay by lazy { TouchOverlay(this) }
+
+    /** Dernier événement reçu d'AFree : sert à tolérer une racine d'accessibilité momentanément absente. */
+    @Volatile private var lastTargetEvent = 0L
+
     /** Vrai tant qu'il faut (re)sélectionner l'onglet du mode choisi (au démarrage et après récupération). */
     private var needTab = true
 
@@ -141,10 +147,54 @@ class BotService : AccessibilityService() {
         lastSignature = 0
         needTab = true
         inPlayer = false
+        overlay.show()
+        val (sw0, sh0) = screenSize()
+        Logger.log("screen", null, null, 0, "${sw0}x${sh0} (displayMetrics ${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels})")
+        overlay.message("AutoLiker démarre")
         Logger.log("start", null, null, 0, "demandé par l'utilisateur mode=${BotConfig.mode}")
         updateNotification()
         armWatchdog()
         later(Human.settle()) { tick() }
+    }
+
+    /**
+     * Bouton « Tester un like » : ramène AFree au premier plan, tape UNE fois sur le bouton like
+     * (ou sa position de repli) et l'affiche à l'écran. Sans effet pendant que le bot tourne.
+     */
+    fun testLike() {
+        if (started) return
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        overlay.show()
+        Logger.log("test", null, null, 0, "début du test de like")
+        if (!isTargetForeground()) bringToFront()
+        later(Human.settle() + Human.settle()) {
+            val (w, h) = screenSize()
+            Logger.log("screen", null, null, 0, "${w}x$h (displayMetrics ${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels})")
+            if (!isTargetForeground()) {
+                overlay.message("AFree n'est pas au premier plan")
+                Logger.log("test", null, null, 0, "AFree absent du premier plan")
+                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+                return@later
+            }
+            val target = findLikeTarget()
+            if (target is LikeTarget.AlreadyLiked) {
+                overlay.message("Déjà liké : rien à faire")
+                Logger.log("test", null, null, 0, "déjà liké")
+                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+                return@later
+            }
+            val (x, y, how) = if (target is LikeTarget.Found) {
+                Triple(target.rect.exactCenterX(), target.rect.exactCenterY(), target.how)
+            } else {
+                Triple((w * Targets.FALLBACK_X_FRACTION).toFloat(), (h * Targets.FALLBACK_Y_FRACTION).toFloat(), "fallback")
+            }
+            overlay.message("Test : appui sur le cœur")
+            press(x, y, "test-like:$how") {
+                overlay.message("❤ Appui envoyé")
+                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+            }
+        }
     }
 
     /** Bouton « Arrêter » : annule tout ce qui est en attente. */
@@ -155,6 +205,8 @@ class BotService : AccessibilityService() {
         gen++
         handler.removeCallbacksAndMessages(null)
         disarmWatchdog()
+        overlay.message("AutoLiker arrêté")
+        handler.postDelayed({ if (!started) overlay.hide() }, 2_700L)
         Logger.log("stop", null, null, 0, "demandé par l'utilisateur actions=$actions likes=$likes")
         updateNotification()
     }
@@ -162,7 +214,10 @@ class BotService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // On ne réagit pas aux événements (le cycle est piloté par le Handler) ; on les compte
         // pour les statistiques écrites dans le journal à chaque fin de session.
-        if (event != null) events++
+        if (event != null) {
+            events++
+            if (event.packageName?.toString() == Targets.PACKAGE) lastTargetEvent = System.currentTimeMillis()
+        }
     }
 
     override fun onInterrupt() {
@@ -173,6 +228,7 @@ class BotService : AccessibilityService() {
         running = false
         started = false
         instance = null
+        overlay.hide()
         statState = "service désactivé"
         gen++
         handler.removeCallbacksAndMessages(null)
@@ -310,21 +366,21 @@ class BotService : AccessibilityService() {
 
     /** Appuie sur l'onglet Shorts ou Vidéos (sans effet s'il est déjà sélectionné). */
     private fun selectTab() {
-        val dm = resources.displayMetrics
+        val (sw, sh) = screenSize()
         val xFrac = if (BotConfig.mode == BotConfig.MODE_VIDEOS) Targets.TAB_VIDEOS_X_FRACTION else Targets.TAB_SHORTS_X_FRACTION
         needTab = false
-        press((dm.widthPixels * xFrac).toFloat(), (dm.heightPixels * Targets.TAB_Y_FRACTION).toFloat(), "tab") {
+        press((sw * xFrac).toFloat(), (sh * Targets.TAB_Y_FRACTION).toFloat(), "tab") {
             later(Human.settle()) { tick() }
         }
     }
 
     /** Mode Vidéos : ouvre une vignette du fil. */
     private fun openCard() {
-        val dm = resources.displayMetrics
+        val (sw, sh) = screenSize()
         val ys = Targets.VIDEO_CARD_Y_FRACTIONS
         val i = Human.uniform(0.0, ys.size.toDouble()).toInt().coerceIn(0, ys.size - 1)
-        val x = (dm.widthPixels * (Targets.VIDEO_CARD_X_FRACTION + Human.jitter(0.12))).toFloat()
-        val y = (dm.heightPixels * ys[i]).toFloat()
+        val x = (sw * (Targets.VIDEO_CARD_X_FRACTION + Human.jitter(0.12))).toFloat()
+        val y = (sh * ys[i]).toFloat()
         press(x, y, "open-video") {
             inPlayer = true
             later(Human.settle()) { tick() }
@@ -362,9 +418,9 @@ class BotService : AccessibilityService() {
         }
         if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
 
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels
-        val h = dm.heightPixels
+        val (sw, sh) = screenSize()
+        val w = sw
+        val h = sh
         val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
 
         if (!Human.likes()) {
@@ -425,7 +481,7 @@ class BotService : AccessibilityService() {
 
     /** Tirer pour actualiser, attendre le chargement, puis reprendre le cycle. */
     private fun refreshFeed() {
-        val dm = resources.displayMetrics
+        val (sw, sh) = screenSize()
         refreshes++
         statRefreshes = refreshes
         if (BotConfig.dryRun) {
@@ -436,8 +492,8 @@ class BotService : AccessibilityService() {
         }
         if (BotConfig.mode == BotConfig.MODE_SHORTS && stuckRefreshes <= 1) {
             // Shorts : bouton d'actualisation en haut à droite.
-            val bx = (dm.widthPixels * Targets.SHORTS_REFRESH_X_FRACTION).toFloat()
-            val by = (dm.heightPixels * Targets.SHORTS_REFRESH_Y_FRACTION).toFloat()
+            val bx = (sw * Targets.SHORTS_REFRESH_X_FRACTION).toFloat()
+            val by = (sh * Targets.SHORTS_REFRESH_Y_FRACTION).toFloat()
             press(bx, by, "refresh-button") {
                 later(Human.settle() + Human.gap()) { tick() }
             }
@@ -445,7 +501,7 @@ class BotService : AccessibilityService() {
         }
         val g = gen
         val holder = arrayOfNulls<SwipePlan>(1)
-        holder[0] = pullRefresh(dm.heightPixels, dm.widthPixels) { ok ->
+        holder[0] = pullRefresh(sh, sw) { ok ->
             if (running && g == gen) {
                 val plan = holder[0]
                 Logger.log("refresh", plan?.x0, plan?.y0, plan?.totalMs ?: 0L, if (ok) "ok" else "failed")
@@ -462,7 +518,17 @@ class BotService : AccessibilityService() {
         val finish: () -> Unit = {
             likes++
             updateNotification()
-            next(w, h, slip == Slip.BACK)
+            // On relit le bouton pour dire à l'écran (et dans le journal) ce qu'on a pu constater.
+            later(Human.gap()) {
+                val state = findLikeTarget()
+                val msg = when (state) {
+                    is LikeTarget.AlreadyLiked -> "✓ Like confirmé"
+                    else -> "❤ Like envoyé"
+                }
+                Logger.log("verify", x, y, 0, if (state is LikeTarget.AlreadyLiked) "confirmé" else "envoyé (état non lisible)")
+                overlay.message("$msg · #$likes")
+                next(w, h, slip == Slip.BACK)
+            }
         }
         when (slip) {
             Slip.MISS -> {
@@ -531,6 +597,7 @@ class BotService : AccessibilityService() {
         val ms = Human.press()
         if (BotConfig.dryRun) {
             Logger.log("$label[dry]", x, y, ms, "simulated")
+            overlay.tap(x, y)
             actions++
             markProgress()
             updateNotification()
@@ -549,6 +616,7 @@ class BotService : AccessibilityService() {
                 done()
             }
         }
+        holder[0]?.let { overlay.tap(it.x, it.y) }
     }
 
     private fun swipe(w: Int, h: Int, up: Boolean, label: String, done: () -> Unit) {
@@ -580,8 +648,12 @@ class BotService : AccessibilityService() {
     // Premier plan, récupération, watchdog
     // ---------------------------------------------------------------------------------------
 
-    private fun isTargetForeground(): Boolean =
-        withRoot { it.packageName?.toString() == Targets.PACKAGE } ?: false
+    private fun isTargetForeground(): Boolean {
+        val pkg = withRoot { it.packageName?.toString() }
+        if (pkg != null) return pkg == Targets.PACKAGE
+        // Racine momentanément indisponible (changement de vidéo) : on se fie aux événements récents d'AFree.
+        return System.currentTimeMillis() - lastTargetEvent < 6_000L
+    }
 
     /** Remet l'application cible au premier plan via son intent de lancement. */
     private fun bringToFront() {

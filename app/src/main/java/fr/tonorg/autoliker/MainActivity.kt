@@ -206,6 +206,14 @@ class MainActivity : Activity() {
             setOnClickListener { onStartStop() }
         }
         state.addView(startButton)
+        state.addView(secondaryButton("Tester un like maintenant") {
+            val service = BotService.instance
+            when {
+                service == null -> Toast.makeText(this, "Activez d'abord le service d'accessibilité", Toast.LENGTH_LONG).show()
+                service.started -> Toast.makeText(this, "Arrêtez le bot avant de tester", Toast.LENGTH_SHORT).show()
+                else -> service.testLike()
+            }
+        })
 
         val stats = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

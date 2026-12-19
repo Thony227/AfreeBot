@@ -2,12 +2,24 @@ package fr.tonorg.autoliker
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.math.max
 
@@ -70,9 +82,9 @@ internal fun <T> AccessibilityService.withRoot(block: (AccessibilityNodeInfo) ->
  * @return le point d'appui réellement utilisé (après décalage).
  */
 fun AccessibilityService.tap(x: Float, y: Float, ms: Long, done: (Boolean) -> Unit): PointF {
-    val dm = resources.displayMetrics
-    val maxX = dm.widthPixels - 2f
-    val maxY = dm.heightPixels - 2f
+    val (sw, sh) = screenSize()
+    val maxX = sw - 2f
+    val maxY = sh - 2f
     val sx = (x + Human.jitter(Targets.TAP_JITTER_PX).toFloat()).coerceIn(2f, maxX)
     val sy = (y + Human.jitter(Targets.TAP_JITTER_PX).toFloat()).coerceIn(2f, maxY)
     val ex = (sx + Human.jitter(3.0).toFloat()).coerceIn(2f, maxX)
@@ -111,11 +123,11 @@ private fun AccessibilityService.swipe(
     val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
     val y0Frac = when {
         refresh -> Human.gauss(0.20, 0.03, 0.12, 0.28)
-        up -> Human.gauss(0.78, 0.04, 0.66, 0.88)
+        up -> Human.gauss(0.68, 0.05, 0.55, 0.77)
         else -> Human.gauss(0.30, 0.04, 0.18, 0.40)
     }
     val y0 = (h * y0Frac).toFloat()
-    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.42, 0.06, 0.28, 0.58)
+    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.36, 0.05, 0.26, 0.48)
     val length = (h * lengthFrac).toFloat()
     val minY = h * 0.05f
     val maxY = h * 0.95f
@@ -218,9 +230,9 @@ fun AccessibilityService.findLikeTarget(): LikeTarget {
         }
 
         // 2) libellés, filtrés par taille plausible ; on retient le candidat le plus proche du repli.
-        val dm = resources.displayMetrics
-        val fx = dm.widthPixels * Targets.FALLBACK_X_FRACTION
-        val fy = dm.heightPixels * Targets.FALLBACK_Y_FRACTION
+        val (sw, sh) = screenSize()
+        val fx = sw * Targets.FALLBACK_X_FRACTION
+        val fy = sh * Targets.FALLBACK_Y_FRACTION
         var best: LikeTarget? = null
         var bestDist = Double.MAX_VALUE
         walk(root, 0, IntArray(1)) { n ->
@@ -295,5 +307,132 @@ private fun walk(
         } finally {
             recycleCompat(child)
         }
+    }
+}
+
+
+/**
+ * Taille réelle de l'écran (barre de navigation comprise) dans le repère des gestes.
+ * `resources.displayMetrics` exclut la barre de navigation : les positions mesurées sur une capture
+ * d'écran complète tomberaient alors environ 6 % trop haut.
+ */
+fun AccessibilityService.screenSize(): Pair<Int, Int> {
+    val wm = getSystemService(WindowManager::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val b = wm.maximumWindowMetrics.bounds
+        return Pair(b.width(), b.height())
+    }
+    val dm = DisplayMetrics()
+    @Suppress("DEPRECATION")
+    wm.defaultDisplay.getRealMetrics(dm)
+    return Pair(dm.widthPixels, dm.heightPixels)
+}
+
+/**
+ * Retour visuel : une fenêtre d'accessibilité transparente et non tactile qui dessine un anneau à
+ * chaque appui et un bandeau de statut en haut de l'écran. Elle ne capte aucun toucher.
+ */
+class TouchOverlay(private val service: AccessibilityService) {
+
+    private class Ripple(val x: Float, val y: Float, val start: Long)
+
+    private inner class OverlayView(context: Context) : View(context) {
+        val ripples = ArrayList<Ripple>()
+        var banner: String = ""
+        var bannerUntil = 0L
+
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            color = Color.parseColor("#FF6A00")
+        }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFB300") }
+        private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E61A0A02") }
+        private val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = Color.parseColor("#FFB300")
+        }
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 40f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val now = SystemClock.uptimeMillis()
+            ripples.removeAll { now - it.start > RIPPLE_MS }
+            for (r in ripples) {
+                val t = (now - r.start).toFloat() / RIPPLE_MS
+                ring.alpha = (255 * (1f - t)).toInt().coerceIn(0, 255)
+                canvas.drawCircle(r.x, r.y, 24f + 90f * t, ring)
+                dot.alpha = (255 * (1f - t)).toInt().coerceIn(0, 255)
+                canvas.drawCircle(r.x, r.y, 14f * (1f - 0.5f * t), dot)
+            }
+            if (banner.isNotEmpty() && now < bannerUntil) {
+                val w = text.measureText(banner) + 80f
+                val left = (width - w) / 2f
+                val top = height * 0.07f
+                val box = RectF(left, top, left + w, top + 84f)
+                canvas.drawRoundRect(box, 42f, 42f, pill)
+                canvas.drawRoundRect(box, 42f, 42f, pillStroke)
+                canvas.drawText(banner, width / 2f, top + 56f, text)
+            }
+            if (ripples.isNotEmpty() || now < bannerUntil) postInvalidateOnAnimation()
+        }
+    }
+
+    private var view: OverlayView? = null
+
+    fun show() {
+        if (view != null) return
+        try {
+            val v = OverlayView(service)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            service.getSystemService(WindowManager::class.java).addView(v, lp)
+            view = v
+        } catch (e: Exception) {
+            Logger.log("overlay", null, null, 0, "indisponible : ${e.javaClass.simpleName}")
+        }
+    }
+
+    fun hide() {
+        val v = view ?: return
+        view = null
+        try {
+            service.getSystemService(WindowManager::class.java).removeView(v)
+        } catch (e: Exception) {
+            // Fenêtre déjà retirée.
+        }
+    }
+
+    /** Dessine un anneau à l'endroit de l'appui. */
+    fun tap(x: Float, y: Float) {
+        val v = view ?: return
+        v.ripples.add(Ripple(x, y, SystemClock.uptimeMillis()))
+        v.postInvalidateOnAnimation()
+    }
+
+    /** Affiche un bandeau de statut pendant [ms] millisecondes. */
+    fun message(text: String, ms: Long = 2_500L) {
+        val v = view ?: return
+        v.banner = text
+        v.bannerUntil = SystemClock.uptimeMillis() + ms
+        v.postInvalidateOnAnimation()
+    }
+
+    private companion object {
+        const val RIPPLE_MS = 650L
     }
 }
