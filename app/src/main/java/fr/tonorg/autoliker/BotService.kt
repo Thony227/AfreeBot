@@ -33,6 +33,15 @@ class BotService : AccessibilityService() {
         private const val CHANNEL_ID = "autoliker_status"
         const val NOTIF_ID = 1001
 
+        /** Instance connectée du service (thread principal), ou null si le service n'est pas activé. */
+        @Volatile var instance: BotService? = null
+
+        /** Statistiques lisibles par l'écran principal. */
+        @Volatile var statState: String = "arrêté"
+        @Volatile var statActions: Int = 0
+        @Volatile var statLikes: Int = 0
+        @Volatile var statRefreshes: Int = 0
+
         /** Crée le canal de notification (idempotent). */
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -54,6 +63,13 @@ class BotService : AccessibilityService() {
 
     private var running = false
     private var receiverRegistered = false
+
+    /** Vrai après un appui sur « Commencer » : sans cela le service reste inactif. */
+    var started = false
+        private set
+
+    private var refreshes = 0
+    private var stuckRefreshes = 0
 
     /** Génération courante : incrémentée à chaque récupération pour invalider les callbacks en attente. */
     private var gen = 0
@@ -89,12 +105,50 @@ class BotService : AccessibilityService() {
         offHours = false
         sameScreenCount = 0
         lastSignature = 0
+        refreshes = 0
+        stuckRefreshes = 0
+        instance = this
         ensureChannel(this)
         registerPauseReceiver()
-        Logger.log("service", null, null, 0, "connected dryRun=${BotConfig.dryRun}")
+        Logger.log("service", null, null, 0, "connected dryRun=${BotConfig.dryRun} resume=${BotConfig.autoResume}")
+        if (BotConfig.autoResume) startBot() else {
+            started = false
+            updateNotification()
+        }
+    }
+
+    /** Bouton « Commencer » : lance (ou relance) le cycle. */
+    fun startBot() {
+        started = true
+        BotConfig.paused = false
+        BotConfig.autoResume = true
+        BotConfig.save(this)
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        actions = 0
+        likes = 0
+        refreshes = 0
+        stuckRefreshes = 0
+        sessionEndAt = 0L
+        pauseUntil = 0L
+        sameScreenCount = 0
+        lastSignature = 0
+        Logger.log("start", null, null, 0, "demandé par l'utilisateur")
         updateNotification()
         armWatchdog()
         later(Human.settle()) { tick() }
+    }
+
+    /** Bouton « Arrêter » : annule tout ce qui est en attente. */
+    fun stopBot() {
+        started = false
+        BotConfig.autoResume = false
+        BotConfig.save(this)
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        disarmWatchdog()
+        Logger.log("stop", null, null, 0, "demandé par l'utilisateur actions=$actions likes=$likes")
+        updateNotification()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -109,6 +163,9 @@ class BotService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        started = false
+        instance = null
+        statState = "service désactivé"
         gen++
         handler.removeCallbacksAndMessages(null)
         if (receiverRegistered) {
@@ -174,7 +231,7 @@ class BotService : AccessibilityService() {
     // ---------------------------------------------------------------------------------------
 
     private fun tick() {
-        if (!running) return
+        if (!running || !started) return
         val now = System.currentTimeMillis()
 
         if (BotConfig.paused) {
@@ -277,14 +334,51 @@ class BotService : AccessibilityService() {
         val signature = screenSignature()
         if (signature != 0 && signature == lastSignature) sameScreenCount++ else sameScreenCount = 0
         lastSignature = signature
+        if (signature != 0 && signature != lastBeforeStuck) stuckRefreshes = 0
         if (sameScreenCount >= 3) {
             sameScreenCount = 0
             lastSignature = 0
-            Logger.log("stuck", null, null, 0, "même écran sur 3 cycles : récupération")
-            recover()
+            lastBeforeStuck = signature
+            if (stuckRefreshes < 2) {
+                // Fin de la liste probable : on actualise (tirer vers le bas) pour charger de nouvelles vidéos.
+                stuckRefreshes++
+                Logger.log("stuck", null, null, 0, "même écran sur 3 cycles : actualisation $stuckRefreshes/2")
+                refreshFeed()
+            } else {
+                stuckRefreshes = 0
+                Logger.log("stuck", null, null, 0, "actualisation sans effet : retour au premier plan")
+                recover()
+            }
             return true
         }
         return false
+    }
+
+    private var lastBeforeStuck = 0
+
+    /** Tirer pour actualiser, attendre le chargement, puis reprendre le cycle. */
+    private fun refreshFeed() {
+        val dm = resources.displayMetrics
+        refreshes++
+        statRefreshes = refreshes
+        if (BotConfig.dryRun) {
+            Logger.log("refresh[dry]", null, null, 0, "simulated")
+            markProgress()
+            later(Human.settle()) { tick() }
+            return
+        }
+        val g = gen
+        val holder = arrayOfNulls<SwipePlan>(1)
+        holder[0] = pullRefresh(dm.heightPixels, dm.widthPixels) { ok ->
+            if (running && g == gen) {
+                val plan = holder[0]
+                Logger.log("refresh", plan?.x0, plan?.y0, plan?.totalMs ?: 0L, if (ok) "ok" else "failed")
+                actions++
+                if (ok) markProgress()
+                updateNotification()
+                later(Human.settle() + Human.gap()) { tick() }
+            }
+        }
     }
 
     /** Applique le like (avec le raté éventuel), puis enchaîne sur le glissement. */
@@ -458,11 +552,16 @@ class BotService : AccessibilityService() {
     private fun updateNotification() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
         val state = when {
+            !started -> "arrêté"
             BotConfig.paused -> "en pause"
             System.currentTimeMillis() < pauseUntil -> "pause entre sessions"
             offHours -> "hors plage horaire"
             else -> "actif"
         }
+        statState = state
+        statActions = actions
+        statLikes = likes
+        statRefreshes = refreshes
         val mode = if (BotConfig.dryRun) " · simulation" else ""
         val toggleLabel = if (BotConfig.paused) "Reprendre" else "Pause"
         val toggleIcon = if (BotConfig.paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
@@ -475,7 +574,7 @@ class BotService : AccessibilityService() {
             Icon.createWithResource(this, toggleIcon), toggleLabel, toggle,
         ).build()
         val notification = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("AutoLiker : $state$mode")
             .setContentText("$actions actions · $likes likes")
             .setOngoing(true)

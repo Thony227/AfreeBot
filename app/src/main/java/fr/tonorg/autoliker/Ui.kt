@@ -97,11 +97,26 @@ fun AccessibilityService.swipeUp(h: Int, w: Int, done: (Boolean) -> Unit): Swipe
 fun AccessibilityService.swipeDown(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
     swipe(h, w, false, done)
 
-private fun AccessibilityService.swipe(h: Int, w: Int, up: Boolean, done: (Boolean) -> Unit): SwipePlan {
+/** Tirer pour actualiser : long glissement vers le bas depuis le haut de l'écran. */
+fun AccessibilityService.pullRefresh(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
+    swipe(h, w, false, done, refresh = true)
+
+private fun AccessibilityService.swipe(
+    h: Int,
+    w: Int,
+    up: Boolean,
+    done: (Boolean) -> Unit,
+    refresh: Boolean = false,
+): SwipePlan {
     val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
-    val y0Frac = if (up) Human.gauss(0.78, 0.04, 0.66, 0.88) else Human.gauss(0.30, 0.04, 0.18, 0.40)
+    val y0Frac = when {
+        refresh -> Human.gauss(0.20, 0.03, 0.12, 0.28)
+        up -> Human.gauss(0.78, 0.04, 0.66, 0.88)
+        else -> Human.gauss(0.30, 0.04, 0.18, 0.40)
+    }
     val y0 = (h * y0Frac).toFloat()
-    val length = (h * Human.gauss(0.42, 0.06, 0.28, 0.58)).toFloat()
+    val lengthFrac = if (refresh) Human.gauss(0.50, 0.05, 0.40, 0.62) else Human.gauss(0.42, 0.06, 0.28, 0.58)
+    val length = (h * lengthFrac).toFloat()
     val minY = h * 0.05f
     val maxY = h * 0.95f
     val y1 = (if (up) y0 - length else y0 + length).coerceIn(minY, maxY)

@@ -11,7 +11,7 @@ Aucun appel réseau, aucun token, aucun accès aux données d'AFree : uniquement
 3. **Activer le service** : ouvrir AutoLiker → *Activer le service d'accessibilité* → AutoLiker → activer (sur Android 13+, si l'option est grisée : Paramètres → Applications → AutoLiker → ⋮ → *Autoriser les paramètres restreints*).
 4. **Exempter de la batterie** : bouton *Exempter de l'optimisation batterie*, puis autoriser.
 5. **Régler le ciblage** (voir ci-dessous) : éditer `Targets.kt` avec les identifiants de votre version d'AFree, puis recompiler. Faites d'abord un essai avec **Mode simulation** activé : le journal montre ce que le bot ferait, sans appuyer.
-6. **Lancer** : ouvrir AFree sur une vidéo. Le bot démarre seul, affiche une notification (compteur et bouton pause) et reprend après un redémarrage.
+6. **Lancer** : appuyer sur **Commencer** dans AutoLiker. AFree s'ouvre et le bot enchaîne regarder, liker, défiler ; quand l'écran ne change plus (fin de la liste), il actualise en tirant vers le bas. Une notification affiche le compteur et un bouton pause ; le bot reprend après un redémarrage s'il était démarré.
 
 ## Ciblage : le seul fichier à ajuster
 

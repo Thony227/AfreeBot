@@ -44,6 +44,9 @@ object BotConfig {
     /** Pause manuelle (bouton de la notification). Volontairement non persistée. */
     @Volatile var paused: Boolean = false
 
+    /** Vrai si l'utilisateur a appuyé sur « Commencer » (et pas sur « Arrêter ») : reprise auto au démarrage. */
+    @Volatile var autoResume: Boolean = false
+
     /** Remet toutes les valeurs par défaut (utilisé par les tests). */
     fun resetDefaults() {
         dryRun = false
@@ -57,6 +60,7 @@ object BotConfig {
         watchMinMs = 1_500L
         watchMaxMs = 30_000L
         paused = false
+        autoResume = false
     }
 
     /** Ramène les valeurs dans des plages cohérentes (min <= max, probabilité dans [0, 1]...). */
@@ -96,6 +100,7 @@ object BotConfig {
         activeEndHour = p.getInt("activeEndHour", activeEndHour)
         watchMinMs = p.getLong("watchMinMs", watchMinMs)
         watchMaxMs = p.getLong("watchMaxMs", watchMaxMs)
+        autoResume = p.getBoolean("autoResume", autoResume)
         sanitize()
     }
 
@@ -113,6 +118,7 @@ object BotConfig {
             .putInt("activeEndHour", activeEndHour)
             .putLong("watchMinMs", watchMinMs)
             .putLong("watchMaxMs", watchMaxMs)
+            .putBoolean("autoResume", autoResume)
             .apply()
     }
 }

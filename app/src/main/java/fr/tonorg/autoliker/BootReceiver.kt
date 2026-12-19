@@ -47,7 +47,7 @@ class BootReceiver : BroadcastReceiver() {
             context, 2, settings, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(context, "autoliker_status")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("AutoLiker : service désactivé")
             .setContentText("Touchez pour le réactiver dans les réglages d'accessibilité.")
             .setAutoCancel(true)
