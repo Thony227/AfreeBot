@@ -3,7 +3,10 @@ package fr.tonorg.autoliker
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,11 +14,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -30,13 +34,23 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
-    private lateinit var serviceStatus: TextView
+
+    private lateinit var startButton: Button
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var statusHint: TextView
+    private lateinit var statActions: TextView
+    private lateinit var statLikes: TextView
+    private lateinit var statRefresh: TextView
+    private lateinit var serviceRow: TextView
+    private lateinit var serviceButton: Button
     private lateinit var logView: TextView
+
     private val refresh = object : Runnable {
         override fun run() {
             refreshStatus()
             refreshLog()
-            ui.postDelayed(this, 2_000L)
+            ui.postDelayed(this, 1_000L)
         }
     }
 
@@ -44,9 +58,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         BotConfig.load(this)
         Logger.init(this)
+        window.statusBarColor = color(R.color.bg)
+        window.navigationBarColor = color(R.color.bg)
         setContentView(buildContent())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
@@ -64,99 +80,254 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------------------------
+    // Helpers de style
+    // ------------------------------------------------------------------------------------
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun color(id: Int): Int = resources.getColor(id, theme)
+
+    private fun rounded(fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fill)
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun gradient(from: Int, to: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(from, to)).apply {
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(color(R.color.card), 20, color(R.color.card_stroke))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(14) }
+    }
+
+    private fun title(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(color(R.color.text_dim))
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        letterSpacing = 0.08f
+        setPadding(0, 0, 0, dp(8))
+    }
+
+    private fun body(text: String, sizeSp: Float = 15f, c: Int = color(R.color.text)): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = sizeSp
+            setTextColor(c)
+        }
+
+    private fun secondaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 14f
+        setTextColor(color(R.color.text))
+        stateListAnimator = null
+        background = rounded(color(R.color.card_stroke), 14)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = dp(8) }
+        setOnClickListener { onClick() }
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Construction de l'écran
+    // ------------------------------------------------------------------------------------
 
     private fun buildContent(): View {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setPadding(dp(18), dp(12), dp(18), dp(28))
         }
 
-        col.addView(TextView(this).apply {
+        // En-tête : logo + nom.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_logo)
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
+        })
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        names.addView(TextView(this).apply {
             text = "AutoLiker"
-            textSize = 24f
+            textSize = 26f
+            setTextColor(color(R.color.text))
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         })
-        serviceStatus = TextView(this).apply { setPadding(0, dp(4), 0, dp(8)) }
-        col.addView(serviceStatus)
+        names.addView(body("Like et défile AFree à votre place", 13f, color(R.color.text_dim)))
+        header.addView(names)
+        col.addView(header)
 
-        col.addView(button("Activer le service d'accessibilité") {
+        // Carte d'état + bouton Commencer.
+        val state = card()
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(10) }
+        }
+        statusText = TextView(this).apply {
+            textSize = 20f
+            setTextColor(color(R.color.text))
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        statusRow.addView(statusDot)
+        statusRow.addView(statusText)
+        state.addView(statusRow)
+        statusHint = body("", 13f, color(R.color.text_dim)).apply { setPadding(0, dp(4), 0, dp(12)) }
+        state.addView(statusHint)
+
+        startButton = Button(this).apply {
+            isAllCaps = false
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            stateListAnimator = null
+            minHeight = dp(58)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            setOnClickListener { onStartStop() }
+        }
+        state.addView(startButton)
+
+        val stats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(16), 0, 0)
+        }
+        statActions = statBlock(stats, "Actions")
+        statLikes = statBlock(stats, "Likes")
+        statRefresh = statBlock(stats, "Actualisations")
+        state.addView(stats)
+        col.addView(state)
+
+        // Carte Préparation.
+        val setup = card()
+        setup.addView(title("PRÉPARATION"))
+        serviceRow = body("")
+        setup.addView(serviceRow)
+        serviceButton = secondaryButton("Activer le service d'accessibilité") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        col.addView(button("Exempter de l'optimisation batterie") { requestBatteryExemption() })
+        }
+        setup.addView(serviceButton)
+        setup.addView(secondaryButton("Exempter de l'optimisation batterie") { requestBatteryExemption() })
+        col.addView(setup)
 
-        col.addView(Switch(this).apply {
+        // Carte Réglages.
+        val settings = card()
+        settings.addView(title("RÉGLAGES"))
+        settings.addView(Switch(this).apply {
             text = "Mode simulation (journalise sans appuyer)"
+            setTextColor(color(R.color.text))
             isChecked = BotConfig.dryRun
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(0, dp(4), 0, dp(8))
             setOnCheckedChangeListener { _, on ->
                 BotConfig.dryRun = on
                 BotConfig.save(this@MainActivity)
             }
         })
-
-        col.addView(slider("Probabilité de like", 0, 100, (BotConfig.likeProbability * 100).toInt(), { "$it %" }) {
+        settings.addView(slider("Probabilité de like", 0, 100, (BotConfig.likeProbability * 100).toInt(), { "$it %" }) {
             BotConfig.likeProbability = it / 100.0
         })
-        col.addView(slider("Session min", 1, 60, BotConfig.sessionMinutesMin, { "$it min" }) {
+        settings.addView(slider("Session min", 1, 60, BotConfig.sessionMinutesMin, { "$it min" }) {
             BotConfig.sessionMinutesMin = it
             if (BotConfig.sessionMinutesMax < it) BotConfig.sessionMinutesMax = it
         })
-        col.addView(slider("Session max", 1, 120, BotConfig.sessionMinutesMax, { "$it min" }) {
+        settings.addView(slider("Session max", 1, 120, BotConfig.sessionMinutesMax, { "$it min" }) {
             BotConfig.sessionMinutesMax = it
             if (BotConfig.sessionMinutesMin > it) BotConfig.sessionMinutesMin = it
         })
-        col.addView(slider("Pause min", 1, 60, BotConfig.pauseMinutesMin, { "$it min" }) {
+        settings.addView(slider("Pause min", 1, 60, BotConfig.pauseMinutesMin, { "$it min" }) {
             BotConfig.pauseMinutesMin = it
             if (BotConfig.pauseMinutesMax < it) BotConfig.pauseMinutesMax = it
         })
-        col.addView(slider("Pause max", 1, 180, BotConfig.pauseMinutesMax, { "$it min" }) {
+        settings.addView(slider("Pause max", 1, 180, BotConfig.pauseMinutesMax, { "$it min" }) {
             BotConfig.pauseMinutesMax = it
             if (BotConfig.pauseMinutesMin > it) BotConfig.pauseMinutesMin = it
         })
-
-        // Sélecteur de plage horaire : deux curseurs 0-24 h.
-        col.addView(slider("Début de la plage active", 0, 23, BotConfig.activeStartHour, { "$it h" }) {
+        settings.addView(slider("Début de la plage active", 0, 23, BotConfig.activeStartHour, { "$it h" }) {
             BotConfig.activeStartHour = it
         })
-        col.addView(slider("Fin de la plage active", 1, 24, BotConfig.activeEndHour, { "$it h" }) {
+        settings.addView(slider("Fin de la plage active", 1, 24, BotConfig.activeEndHour, { "$it h" }) {
             BotConfig.activeEndHour = it
         })
-
-        col.addView(slider("Visionnage min", 1, 20, (BotConfig.watchMinMs / 1000L).toInt().coerceAtLeast(1), { "$it s" }) {
+        settings.addView(slider("Visionnage min", 1, 20, (BotConfig.watchMinMs / 1000L).toInt().coerceAtLeast(1), { "$it s" }) {
             BotConfig.watchMinMs = it * 1000L
             if (BotConfig.watchMaxMs < BotConfig.watchMinMs) BotConfig.watchMaxMs = BotConfig.watchMinMs
         })
-        col.addView(slider("Visionnage max", 5, 90, (BotConfig.watchMaxMs / 1000L).toInt().coerceAtLeast(5), { "$it s" }) {
+        settings.addView(slider("Visionnage max", 5, 90, (BotConfig.watchMaxMs / 1000L).toInt().coerceAtLeast(5), { "$it s" }) {
             BotConfig.watchMaxMs = it * 1000L
             if (BotConfig.watchMinMs > BotConfig.watchMaxMs) BotConfig.watchMinMs = BotConfig.watchMaxMs
         })
+        col.addView(settings)
 
-        col.addView(TextView(this).apply {
-            text = "30 dernières lignes du journal"
-            setPadding(0, dp(16), 0, dp(4))
-        })
+        // Carte Journal.
+        val logs = card()
+        logs.addView(title("JOURNAL (30 DERNIÈRES LIGNES)"))
         logView = TextView(this).apply {
             textSize = 10f
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = Typeface.MONOSPACE
+            setTextColor(color(R.color.text_dim))
             setTextIsSelectable(true)
-            ellipsize = TextUtils.TruncateAt.END
         }
-        col.addView(logView)
-        col.addView(button("Exporter le journal") { exportLog() })
+        logs.addView(logView)
+        logs.addView(secondaryButton("Exporter le journal") { exportLog() })
+        col.addView(logs)
 
-        return ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(color(R.color.bg))
             isFillViewport = true
             addView(col, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        // Targeting SDK 35 : l'application est dessinée sous les barres système, on ajoute les marges.
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
+            @Suppress("DEPRECATION")
+            v.setPadding(
+                insets.systemWindowInsetLeft,
+                insets.systemWindowInsetTop,
+                insets.systemWindowInsetRight,
+                insets.systemWindowInsetBottom,
+            )
+            insets
+        }
+        return scroll
     }
 
-    private fun button(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            setOnClickListener { onClick() }
+    /** Ajoute un bloc "valeur + libellé" à la rangée de statistiques et renvoie la vue de la valeur. */
+    private fun statBlock(row: LinearLayout, label: String): TextView {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val value = TextView(this).apply {
+            text = "0"
+            textSize = 24f
+            setTextColor(color(R.color.text))
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        box.addView(value)
+        box.addView(body(label, 11f, color(R.color.text_dim)).apply { gravity = Gravity.CENTER })
+        row.addView(box)
+        return value
+    }
 
     private fun slider(
         title: String,
@@ -168,12 +339,14 @@ class MainActivity : Activity() {
     ): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(6), 0, dp(4))
         }
-        val label = TextView(this).apply { text = "$title : ${fmt(initial.coerceIn(min, max))}" }
+        val label = body("$title : ${fmt(initial.coerceIn(min, max))}", 14f)
         val bar = SeekBar(this).apply {
             this.max = max - min
             progress = initial.coerceIn(min, max) - min
+            progressTintList = ColorStateList.valueOf(color(R.color.pink))
+            thumbTintList = ColorStateList.valueOf(color(R.color.orange))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                     val v = p + min
@@ -195,6 +368,36 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------------------------
+    // Actions
+    // ------------------------------------------------------------------------------------
+
+    private fun onStartStop() {
+        val service = BotService.instance
+        if (service == null) {
+            val msg = if (isServiceEnabled()) {
+                "Le service démarre, réessayez dans quelques secondes"
+            } else {
+                "Activez d'abord le service d'accessibilité AutoLiker"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            if (!isServiceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        if (service.started) {
+            service.stopBot()
+        } else {
+            BotConfig.save(this)
+            service.startBot()
+            // Le bot ramène AFree au premier plan ; on laisse l'écran à AFree dès maintenant.
+            val launch = packageManager.getLaunchIntentForPackage(Targets.PACKAGE)
+            if (launch != null) {
+                startActivity(launch)
+            } else {
+                Toast.makeText(this, "AFree (${Targets.PACKAGE}) est introuvable sur ce téléphone", Toast.LENGTH_LONG).show()
+            }
+        }
+        refreshStatus()
+    }
 
     private fun requestBatteryExemption() {
         val pm = getSystemService(PowerManager::class.java)
@@ -213,15 +416,55 @@ class MainActivity : Activity() {
     }
 
     private fun isServiceEnabled(): Boolean {
-        val setting = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        val setting = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SETTINGS)
             ?: return false
         return setting.contains("$packageName/")
     }
 
     private fun refreshStatus() {
+        val service = BotService.instance
         val enabled = isServiceEnabled()
-        serviceStatus.text = if (enabled) "Service d'accessibilité : activé" else "Service d'accessibilité : désactivé"
-        serviceStatus.gravity = Gravity.START
+        val connected = service != null
+        val started = service?.started == true
+
+        serviceRow.text = when {
+            connected -> "✓ Service d'accessibilité actif"
+            enabled -> "… Service activé, connexion en cours"
+            else -> "✗ Service d'accessibilité désactivé"
+        }
+        serviceRow.setTextColor(color(if (connected) R.color.green else if (enabled) R.color.amber else R.color.red))
+        serviceButton.visibility = if (connected) View.GONE else View.VISIBLE
+
+        val dot = when {
+            !connected -> R.color.red
+            !started -> R.color.amber
+            else -> R.color.green
+        }
+        statusDot.background = rounded(color(dot), 6)
+        statusText.text = when {
+            !connected -> "Service inactif"
+            !started -> "Prêt à démarrer"
+            else -> "En cours : ${BotService.statState}"
+        }
+        statusHint.text = when {
+            !connected -> "Activez AutoLiker dans les réglages d'accessibilité."
+            !started -> "Appuyez sur Commencer : AFree s'ouvre et le bot démarre."
+            BotConfig.dryRun -> "Mode simulation : rien n'est touché, tout est journalisé."
+            else -> "Ne touchez pas l'écran pendant que le bot travaille."
+        }
+
+        if (started) {
+            startButton.text = "■  Arrêter"
+            startButton.background = gradient(color(R.color.red), Color.parseColor("#C62A4B"), 18)
+        } else {
+            startButton.text = "▶  Commencer"
+            startButton.background = gradient(color(R.color.pink), color(R.color.orange), 18)
+        }
+        startButton.alpha = if (connected) 1f else 0.6f
+
+        statActions.text = BotService.statActions.toString()
+        statLikes.text = BotService.statLikes.toString()
+        statRefresh.text = BotService.statRefreshes.toString()
     }
 
     private fun refreshLog() {
