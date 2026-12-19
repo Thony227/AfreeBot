@@ -1,0 +1,284 @@
+package fr.tonorg.autoliker
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlin.math.max
+
+/** Géométrie réellement utilisée par un glissement (pour la journalisation). */
+class SwipePlan(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val totalMs: Long)
+
+/** Résultat de la recherche du bouton like. */
+sealed class LikeTarget {
+    /** Bouton trouvé : [rect] en pixels écran, [how] décrit la méthode ("id:...", "label:..."). */
+    data class Found(val rect: Rect, val how: String) : LikeTarget()
+
+    /** Bouton trouvé mais la vidéo est déjà likée : ne pas toucher. */
+    object AlreadyLiked : LikeTarget()
+
+    /** Aucun candidat plausible : l'appelant peut se rabattre sur les coordonnées relatives. */
+    object NotFound : LikeTarget()
+}
+
+private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+/** Segment d'un glissement : un chemin parcouru en [durationMs]. */
+private class Segment(val path: Path, val durationMs: Long)
+
+/** Limites d'un nœud, en coordonnées écran. */
+fun rect(node: AccessibilityNodeInfo): Rect {
+    val r = Rect()
+    node.getBoundsInScreen(r)
+    return r
+}
+
+/** Libère un nœud sur les anciennes versions d'Android (no-op depuis l'API 33). */
+@Suppress("DEPRECATION")
+internal fun recycleCompat(node: AccessibilityNodeInfo?) {
+    if (node == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+    try {
+        node.recycle()
+    } catch (e: Exception) {
+        // Nœud déjà recyclé : sans importance.
+    }
+}
+
+/**
+ * Exécute [block] sur la racine de la fenêtre active (puis la libère). Renvoie `null` s'il n'y a
+ * pas de fenêtre active accessible (par exemple quand l'application cible n'est pas au premier plan).
+ */
+internal fun <T> AccessibilityService.withRoot(block: (AccessibilityNodeInfo) -> T): T? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        return block(root)
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Appui humain : position décalée aléatoirement, trajectoire courbe de quelques pixels et durée
+ * d'appui [ms] non nulle. Passe par dispatchGesture(), jamais par performAction(ACTION_CLICK).
+ *
+ * @param done appelé sur le thread principal avec `true` si le geste est allé à son terme.
+ * @return le point d'appui réellement utilisé (après décalage).
+ */
+fun AccessibilityService.tap(x: Float, y: Float, ms: Long, done: (Boolean) -> Unit): PointF {
+    val dm = resources.displayMetrics
+    val maxX = dm.widthPixels - 2f
+    val maxY = dm.heightPixels - 2f
+    val sx = (x + Human.jitter(Targets.TAP_JITTER_PX).toFloat()).coerceIn(2f, maxX)
+    val sy = (y + Human.jitter(Targets.TAP_JITTER_PX).toFloat()).coerceIn(2f, maxY)
+    val ex = (sx + Human.jitter(3.0).toFloat()).coerceIn(2f, maxX)
+    val ey = (sy + Human.jitter(3.0).toFloat()).coerceIn(2f, maxY)
+    // Point de contrôle écarté de la droite début-fin : la trajectoire n'est jamais rectiligne.
+    val bend = Human.uniform(0.8, 2.5).toFloat() * (if (Human.chance(0.5)) 1f else -1f)
+    val cx = ((sx + ex) / 2f + bend).coerceIn(2f, maxX)
+    val cy = ((sy + ey) / 2f - bend).coerceIn(2f, maxY)
+    val path = Path().apply {
+        moveTo(sx, sy)
+        quadTo(cx, cy, ex, ey)
+    }
+    dispatchSegments(listOf(Segment(path, max(1L, ms))), done)
+    return PointF(sx, sy)
+}
+
+/** Glissement vers le haut (vidéo suivante) : courbe, vitesse et amplitude variables. */
+fun AccessibilityService.swipeUp(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
+    swipe(h, w, true, done)
+
+/** Glissement vers le bas (vidéo précédente), même modèle que [swipeUp]. */
+fun AccessibilityService.swipeDown(h: Int, w: Int, done: (Boolean) -> Unit): SwipePlan =
+    swipe(h, w, false, done)
+
+private fun AccessibilityService.swipe(h: Int, w: Int, up: Boolean, done: (Boolean) -> Unit): SwipePlan {
+    val x0 = (w * Human.gauss(0.5, 0.07, 0.25, 0.75)).toFloat()
+    val y0Frac = if (up) Human.gauss(0.78, 0.04, 0.66, 0.88) else Human.gauss(0.30, 0.04, 0.18, 0.40)
+    val y0 = (h * y0Frac).toFloat()
+    val length = (h * Human.gauss(0.42, 0.06, 0.28, 0.58)).toFloat()
+    val minY = h * 0.05f
+    val maxY = h * 0.95f
+    val y1 = (if (up) y0 - length else y0 + length).coerceIn(minY, maxY)
+    val x1 = (x0 + Human.jitter(w * 0.06)).toFloat().coerceIn(2f, w - 2f)
+    // Point de contrôle de la courbe quadratique : écarté latéralement de la ligne droite.
+    val cx = ((x0 + x1) / 2f + Human.jitter(w * 0.09).toFloat()).coerceIn(2f, w - 2f)
+    val cy = ((y0 + y1) / 2f + Human.jitter(h * 0.02).toFloat()).coerceIn(minY, maxY)
+
+    // Point de la courbe pour un couple de paramètres (blossom d'une Bézier quadratique) :
+    // bl(t, t) est un point de la courbe, bl(t0, t1) est le point de contrôle du sous-arc [t0, t1].
+    fun bl(u: Double, v: Double): PointF {
+        val a = (1 - u) * (1 - v)
+        val b = (1 - u) * v + u * (1 - v)
+        val c = u * v
+        return PointF((a * x0 + b * cx + c * x1).toFloat(), (a * y0 + b * cy + c * y1).toFloat())
+    }
+
+    // Trois segments aux bornes aléatoires : la vitesse varie (départ lent, milieu rapide, fin lente).
+    val t = doubleArrayOf(0.0, Human.uniform(0.16, 0.32), Human.uniform(0.62, 0.82), 1.0)
+    val totalMs = Human.swipeMs()
+    val s1 = Human.gauss(0.36, 0.05, 0.25, 0.50)
+    val s3 = Human.gauss(0.32, 0.05, 0.20, 0.45)
+    val s2 = max(0.12, 1.0 - s1 - s3)
+    val shares = doubleArrayOf(s1, s2, s3)
+    val sum = s1 + s2 + s3
+    val segments = ArrayList<Segment>(3)
+    for (i in 0 until 3) {
+        val p0 = bl(t[i], t[i])
+        val ctrl = bl(t[i], t[i + 1])
+        val p1 = bl(t[i + 1], t[i + 1])
+        val path = Path().apply {
+            moveTo(p0.x, p0.y)
+            quadTo(ctrl.x, ctrl.y, p1.x, p1.y)
+        }
+        segments.add(Segment(path, max(8L, (totalMs * shares[i] / sum).toLong())))
+    }
+    dispatchSegments(segments, done)
+    return SwipePlan(x0, y0, x1, y1, totalMs)
+}
+
+/**
+ * Envoie un geste composé de segments consécutifs d'un même trait (le doigt reste posé entre
+ * deux segments grâce à willContinue). Un seul segment = un simple trait (appui).
+ */
+private fun AccessibilityService.dispatchSegments(segments: List<Segment>, done: (Boolean) -> Unit) {
+    var stroke: GestureDescription.StrokeDescription? = null
+
+    fun step(i: Int) {
+        val seg = segments[i]
+        val last = i == segments.size - 1
+        val prev = stroke
+        val s = if (prev == null) {
+            GestureDescription.StrokeDescription(seg.path, 0L, seg.durationMs, !last)
+        } else {
+            prev.continueStroke(seg.path, 0L, seg.durationMs, !last)
+        }
+        stroke = s
+        val gesture = GestureDescription.Builder().addStroke(s).build()
+        val callback = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (last) done(true) else step(i + 1)
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                done(false)
+            }
+        }
+        if (!dispatchGesture(gesture, callback, mainHandler)) done(false)
+    }
+
+    step(0)
+}
+
+/**
+ * Cherche le bouton like : d'abord par viewId, puis par libellés filtrés par une taille de nœud
+ * plausible. Renvoie son rectangle, ou `null` s'il est introuvable ou si la vidéo est déjà likée
+ * (voir [findLikeTarget] pour distinguer les deux cas).
+ */
+fun AccessibilityService.findLikeRect(): Rect? = (findLikeTarget() as? LikeTarget.Found)?.rect
+
+/** Comme [findLikeRect], mais distingue "déjà liké" de "introuvable". */
+fun AccessibilityService.findLikeTarget(): LikeTarget {
+    val root = rootInActiveWindow ?: return LikeTarget.NotFound
+    try {
+        // 1) viewId candidats, dans l'ordre.
+        for (id in Targets.LIKE_VIEW_IDS) {
+            val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
+            var result: LikeTarget? = null
+            for (n in nodes) {
+                if (result == null && n.isVisibleToUser) {
+                    val r = rect(n)
+                    if (r.width() > 0 && r.height() > 0) {
+                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked else LikeTarget.Found(r, "id:$id")
+                    }
+                }
+                recycleCompat(n)
+            }
+            if (result != null) return result
+        }
+
+        // 2) libellés, filtrés par taille plausible ; on retient le candidat le plus proche du repli.
+        val dm = resources.displayMetrics
+        val fx = dm.widthPixels * Targets.FALLBACK_X_FRACTION
+        val fy = dm.heightPixels * Targets.FALLBACK_Y_FRACTION
+        var best: LikeTarget? = null
+        var bestDist = Double.MAX_VALUE
+        walk(root, 0, IntArray(1)) { n ->
+            if (!n.isVisibleToUser) return@walk
+            val text = textOf(n)
+            if (text.isEmpty() || Targets.LIKE_LABELS.none { text.contains(it) }) return@walk
+            val r = rect(n)
+            val okSize = r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
+                r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX
+            if (!okSize) return@walk
+            val dx = r.exactCenterX() - fx
+            val dy = r.exactCenterY() - fy
+            val dist = dx * dx + dy * dy
+            if (dist < bestDist) {
+                bestDist = dist
+                best = if (looksLiked(n, text)) LikeTarget.AlreadyLiked else LikeTarget.Found(Rect(r), "label:$text")
+            }
+        }
+        return best ?: LikeTarget.NotFound
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Empreinte du contenu textuel affiché (textes et descriptions) : sert à détecter qu'un glissement
+ * n'a rien changé à l'écran. Renvoie 0 si aucune fenêtre n'est accessible.
+ */
+fun AccessibilityService.screenSignature(): Int {
+    val root = rootInActiveWindow ?: return 0
+    try {
+        var hash = 17
+        walk(root, 0, IntArray(1)) { n ->
+            val t = n.text?.toString()
+            val d = n.contentDescription?.toString()
+            if (!t.isNullOrEmpty()) hash = 31 * hash + t.hashCode()
+            if (!d.isNullOrEmpty()) hash = 31 * hash + d.hashCode()
+        }
+        return hash
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/** Texte et description du nœud, en minuscules, séparés par un espace. */
+private fun textOf(n: AccessibilityNodeInfo): String {
+    val t = n.text?.toString() ?: ""
+    val d = n.contentDescription?.toString() ?: ""
+    return "$t $d".trim().lowercase()
+}
+
+/** Vrai si le nœud indique que la vidéo est déjà likée. */
+private fun looksLiked(n: AccessibilityNodeInfo, text: String): Boolean {
+    if (n.isSelected || (n.isCheckable && n.isChecked)) return true
+    return Targets.LIKED_HINTS.any { text.contains(it) }
+}
+
+/** Parcours en profondeur de l'arbre, borné en profondeur et en nombre de nœuds. */
+private fun walk(
+    node: AccessibilityNodeInfo,
+    depth: Int,
+    counter: IntArray,
+    visit: (AccessibilityNodeInfo) -> Unit,
+) {
+    if (counter[0]++ >= Targets.MAX_NODES) return
+    visit(node)
+    if (depth >= Targets.MAX_DEPTH) return
+    for (i in 0 until node.childCount) {
+        val child = node.getChild(i) ?: continue
+        try {
+            walk(child, depth + 1, counter, visit)
+        } finally {
+            recycleCompat(child)
+        }
+    }
+}
