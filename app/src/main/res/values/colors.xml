@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0E0F1F</color>
-    <color name="card">#1A1B33</color>
-    <color name="card_stroke">#2A2C4D</color>
-    <color name="text">#F4F5FB</color>
-    <color name="text_dim">#9A9CC0</color>
-    <color name="pink">#FF3B6B</color>
-    <color name="orange">#FF8A3D</color>
-    <color name="green">#2ED47A</color>
-    <color name="red">#FF4D4D</color>
+    <!-- Thème "flamme" : noir charbon, orange vif, or. -->
+    <color name="bg">#0A0807</color>
+    <color name="card">#17110D</color>
+    <color name="card_stroke">#3A2412</color>
+    <color name="text">#FFF4E6</color>
+    <color name="text_dim">#B79A80</color>
+    <color name="pink">#FF6A00</color>
+    <color name="orange">#FFB300</color>
+    <color name="green">#3DDC84</color>
+    <color name="red">#E8340C</color>
     <color name="amber">#FFC145</color>
 </resources>

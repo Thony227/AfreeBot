@@ -15,6 +15,12 @@ object BotConfig {
 
     private const val PREFS = "autoliker_config"
 
+    /** Onglet d'AFree à traiter : Shorts (cœur + glisser) ou Vidéos (ouvrir, liker, revenir). */
+    const val MODE_SHORTS = 0
+    const val MODE_VIDEOS = 1
+
+    @Volatile var mode: Int = MODE_SHORTS
+
     /** Si vrai : le bot journalise ce qu'il ferait, sans jamais dispatcher de geste. */
     @Volatile var dryRun: Boolean = false
 
@@ -61,6 +67,7 @@ object BotConfig {
         watchMaxMs = 30_000L
         paused = false
         autoResume = false
+        mode = MODE_SHORTS
     }
 
     /** Ramène les valeurs dans des plages cohérentes (min <= max, probabilité dans [0, 1]...). */
@@ -101,6 +108,7 @@ object BotConfig {
         watchMinMs = p.getLong("watchMinMs", watchMinMs)
         watchMaxMs = p.getLong("watchMaxMs", watchMaxMs)
         autoResume = p.getBoolean("autoResume", autoResume)
+        mode = p.getInt("mode", mode).coerceIn(MODE_SHORTS, MODE_VIDEOS)
         sanitize()
     }
 
@@ -119,6 +127,7 @@ object BotConfig {
             .putLong("watchMinMs", watchMinMs)
             .putLong("watchMaxMs", watchMaxMs)
             .putBoolean("autoResume", autoResume)
+            .putInt("mode", mode)
             .apply()
     }
 }

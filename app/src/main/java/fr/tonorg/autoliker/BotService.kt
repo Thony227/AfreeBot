@@ -71,6 +71,12 @@ class BotService : AccessibilityService() {
     private var refreshes = 0
     private var stuckRefreshes = 0
 
+    /** Vrai tant qu'il faut (re)sélectionner l'onglet du mode choisi (au démarrage et après récupération). */
+    private var needTab = true
+
+    /** Mode Vidéos : vrai quand une vidéo est ouverte dans le lecteur. */
+    private var inPlayer = false
+
     /** Génération courante : incrémentée à chaque récupération pour invalider les callbacks en attente. */
     private var gen = 0
 
@@ -133,7 +139,9 @@ class BotService : AccessibilityService() {
         pauseUntil = 0L
         sameScreenCount = 0
         lastSignature = 0
-        Logger.log("start", null, null, 0, "demandé par l'utilisateur")
+        needTab = true
+        inPlayer = false
+        Logger.log("start", null, null, 0, "demandé par l'utilisateur mode=${BotConfig.mode}")
         updateNotification()
         armWatchdog()
         later(Human.settle()) { tick() }
@@ -284,8 +292,66 @@ class BotService : AccessibilityService() {
             return
         }
 
+        // Sélection de l'onglet du mode (Shorts ou Vidéos), une fois au démarrage et après récupération.
+        if (needTab) {
+            selectTab()
+            return
+        }
+        // Mode Vidéos : on ouvre d'abord une vignette, puis on regarde dans le lecteur.
+        if (BotConfig.mode == BotConfig.MODE_VIDEOS && !inPlayer) {
+            if (checkStuck()) return
+            openCard()
+            return
+        }
+
         updateNotification()
         later(Human.watch()) { act() }
+    }
+
+    /** Appuie sur l'onglet Shorts ou Vidéos (sans effet s'il est déjà sélectionné). */
+    private fun selectTab() {
+        val dm = resources.displayMetrics
+        val xFrac = if (BotConfig.mode == BotConfig.MODE_VIDEOS) Targets.TAB_VIDEOS_X_FRACTION else Targets.TAB_SHORTS_X_FRACTION
+        needTab = false
+        press((dm.widthPixels * xFrac).toFloat(), (dm.heightPixels * Targets.TAB_Y_FRACTION).toFloat(), "tab") {
+            later(Human.settle()) { tick() }
+        }
+    }
+
+    /** Mode Vidéos : ouvre une vignette du fil. */
+    private fun openCard() {
+        val dm = resources.displayMetrics
+        val ys = Targets.VIDEO_CARD_Y_FRACTIONS
+        val i = Human.uniform(0.0, ys.size.toDouble()).toInt().coerceIn(0, ys.size - 1)
+        val x = (dm.widthPixels * (Targets.VIDEO_CARD_X_FRACTION + Human.jitter(0.12))).toFloat()
+        val y = (dm.heightPixels * ys[i]).toFloat()
+        press(x, y, "open-video") {
+            inPlayer = true
+            later(Human.settle()) { tick() }
+        }
+    }
+
+    /** Mode Vidéos : retour au fil (action globale Retour), puis défilement du fil. */
+    private fun leaveVideo(w: Int, h: Int) {
+        later(Human.gap()) {
+            if (BotConfig.dryRun) {
+                Logger.log("back[dry]", null, null, 0, "simulated")
+            } else {
+                val ok = performGlobalAction(GLOBAL_ACTION_BACK)
+                Logger.log("back", null, null, 0, if (ok) "ok" else "failed")
+            }
+            actions++
+            markProgress()
+            inPlayer = false
+            later(Human.settle()) {
+                swipe(w, h, true, "feed-scroll") { endCycle() }
+            }
+        }
+    }
+
+    /** Après le like (ou la décision de ne pas liker) : vidéo suivante selon le mode. */
+    private fun next(w: Int, h: Int, back: Boolean) {
+        if (BotConfig.mode == BotConfig.MODE_VIDEOS) leaveVideo(w, h) else scrollThen(w, h, back)
     }
 
     /** Fin du visionnage : décide du like, puis glisse vers la vidéo suivante. */
@@ -294,7 +360,7 @@ class BotService : AccessibilityService() {
             idleTick()
             return
         }
-        if (checkStuck()) return
+        if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
 
         val dm = resources.displayMetrics
         val w = dm.widthPixels
@@ -303,22 +369,23 @@ class BotService : AccessibilityService() {
 
         if (!Human.likes()) {
             Logger.log("decision", null, null, 0, "no-like")
-            scrollThen(w, h, slip == Slip.BACK)
+            next(w, h, slip == Slip.BACK)
             return
         }
 
         when (val target = findLikeTarget()) {
             is LikeTarget.AlreadyLiked -> {
                 Logger.log("decision", null, null, 0, "already-liked")
-                scrollThen(w, h, slip == Slip.BACK)
+                next(w, h, slip == Slip.BACK)
             }
             is LikeTarget.Found -> {
                 val r = target.rect
                 like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, w, h)
             }
             is LikeTarget.NotFound -> {
-                val fx = (w * Targets.FALLBACK_X_FRACTION).toFloat()
-                val fy = (h * Targets.FALLBACK_Y_FRACTION).toFloat()
+                val videos = BotConfig.mode == BotConfig.MODE_VIDEOS
+                val fx = (w * (if (videos) Targets.VIDEO_LIKE_X_FRACTION else Targets.FALLBACK_X_FRACTION)).toFloat()
+                val fy = (h * (if (videos) Targets.VIDEO_LIKE_Y_FRACTION else Targets.FALLBACK_Y_FRACTION)).toFloat()
                 like(fx, fy, Targets.MIN_NODE_PX * 2, "fallback", slip, w, h)
             }
         }
@@ -367,6 +434,15 @@ class BotService : AccessibilityService() {
             later(Human.settle()) { tick() }
             return
         }
+        if (BotConfig.mode == BotConfig.MODE_SHORTS && stuckRefreshes <= 1) {
+            // Shorts : bouton d'actualisation en haut à droite.
+            val bx = (dm.widthPixels * Targets.SHORTS_REFRESH_X_FRACTION).toFloat()
+            val by = (dm.heightPixels * Targets.SHORTS_REFRESH_Y_FRACTION).toFloat()
+            press(bx, by, "refresh-button") {
+                later(Human.settle() + Human.gap()) { tick() }
+            }
+            return
+        }
         val g = gen
         val holder = arrayOfNulls<SwipePlan>(1)
         holder[0] = pullRefresh(dm.heightPixels, dm.widthPixels) { ok ->
@@ -386,7 +462,7 @@ class BotService : AccessibilityService() {
         val finish: () -> Unit = {
             likes++
             updateNotification()
-            scrollThen(w, h, slip == Slip.BACK)
+            next(w, h, slip == Slip.BACK)
         }
         when (slip) {
             Slip.MISS -> {
@@ -525,6 +601,8 @@ class BotService : AccessibilityService() {
 
     /** Annule tout ce qui est en attente, remet l'app au premier plan et repart sur un tick. */
     private fun recover() {
+        needTab = true
+        inPlayer = false
         gen++
         handler.removeCallbacksAndMessages(null)
         bringToFront()

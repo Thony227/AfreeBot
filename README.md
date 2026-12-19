@@ -11,11 +11,16 @@ Aucun appel réseau, aucun token, aucun accès aux données d'AFree : uniquement
 3. **Activer le service** : ouvrir AutoLiker → *Activer le service d'accessibilité* → AutoLiker → activer (sur Android 13+, si l'option est grisée : Paramètres → Applications → AutoLiker → ⋮ → *Autoriser les paramètres restreints*).
 4. **Exempter de la batterie** : bouton *Exempter de l'optimisation batterie*, puis autoriser.
 5. **Régler le ciblage** (voir ci-dessous) : éditer `Targets.kt` avec les identifiants de votre version d'AFree, puis recompiler. Faites d'abord un essai avec **Mode simulation** activé : le journal montre ce que le bot ferait, sans appuyer.
-6. **Lancer** : appuyer sur **Commencer** dans AutoLiker. AFree s'ouvre et le bot enchaîne regarder, liker, défiler ; quand l'écran ne change plus (fin de la liste), il actualise en tirant vers le bas. Une notification affiche le compteur et un bouton pause ; le bot reprend après un redémarrage s'il était démarré.
+6. **Lancer** : choisir l'onglet **Shorts** ou **Vidéos**, puis appuyer sur **Commencer** dans AutoLiker. AFree s'ouvre et le bot enchaîne regarder, liker, défiler ; quand l'écran ne change plus (fin de la liste), il actualise en tirant vers le bas. Une notification affiche le compteur et un bouton pause ; le bot reprend après un redémarrage s'il était démarré.
 
 ## Ciblage : le seul fichier à ajuster
 
 `app/src/main/java/fr/tonorg/autoliker/Targets.kt` contient les viewId, libellés et coordonnées de repli (0.88 / 0.70 de la largeur / hauteur). La procédure de découverte des viewId avec `adb shell uiautomator dump` est documentée en commentaire en tête du fichier. **Les viewId fournis sont des candidats génériques, non vérifiés** : sans eux, le bot retombe sur les libellés puis sur les coordonnées de repli.
+
+## Modes
+
+- **Shorts** : appuie sur le cœur (position mesurée sur capture : 0.905 / 0.426), glisse vers le haut, et quand l'écran ne change plus appuie sur le bouton d'actualisation en haut à droite (puis tire vers le bas en dernier recours).
+- **Vidéos** : ouvre une vignette du fil, regarde, like, revient (action globale *Retour*), fait défiler le fil et l'actualise en tirant vers le bas. La position du like dans le lecteur vidéo (`VIDEO_LIKE_*` dans `Targets.kt`) n'est **pas vérifiée** : elle demande une capture d'une vidéo ouverte.
 
 ## Comportement
 

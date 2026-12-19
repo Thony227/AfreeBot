@@ -169,7 +169,7 @@ class MainActivity : Activity() {
             setTextColor(color(R.color.text))
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         })
-        names.addView(body("Like et défile AFree à votre place", 13f, color(R.color.text_dim)))
+        names.addView(body("Like et actualise AFree à votre place", 13f, color(R.color.text_dim)))
         header.addView(names)
         col.addView(header)
 
@@ -232,6 +232,8 @@ class MainActivity : Activity() {
         // Carte Réglages.
         val settings = card()
         settings.addView(title("RÉGLAGES"))
+        settings.addView(body("Onglet à traiter", 14f))
+        settings.addView(modeSelector())
         settings.addView(Switch(this).apply {
             text = "Mode simulation (journalise sans appuyer)"
             setTextColor(color(R.color.text))
@@ -307,6 +309,49 @@ class MainActivity : Activity() {
             insets
         }
         return scroll
+    }
+
+    private var modeShorts: Button? = null
+    private var modeVideos: Button? = null
+
+    /** Deux boutons exclusifs : Shorts (cœur + défilement) ou Vidéos (ouvrir, liker, revenir). */
+    private fun modeSelector(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        fun make(label: String, mode: Int): Button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (mode == BotConfig.MODE_SHORTS) rightMargin = dp(6) else leftMargin = dp(6)
+            }
+            setOnClickListener {
+                if (BotConfig.mode != mode) {
+                    BotConfig.mode = mode
+                    BotConfig.save(this@MainActivity)
+                    refreshModeButtons()
+                    // Si le bot tourne, on le relance pour qu'il bascule sur le bon onglet.
+                    val service = BotService.instance
+                    if (service != null && service.started) service.startBot()
+                }
+            }
+        }
+        modeShorts = make("Shorts", BotConfig.MODE_SHORTS)
+        modeVideos = make("Vidéos", BotConfig.MODE_VIDEOS)
+        row.addView(modeShorts)
+        row.addView(modeVideos)
+        refreshModeButtons()
+        return row
+    }
+
+    private fun refreshModeButtons() {
+        val shorts = BotConfig.mode == BotConfig.MODE_SHORTS
+        modeShorts?.background = if (shorts) gradient(color(R.color.pink), color(R.color.orange), 14) else rounded(color(R.color.card_stroke), 14)
+        modeVideos?.background = if (!shorts) gradient(color(R.color.pink), color(R.color.orange), 14) else rounded(color(R.color.card_stroke), 14)
     }
 
     /** Ajoute un bloc "valeur + libellé" à la rangée de statistiques et renvoie la vue de la valeur. */
@@ -448,14 +493,14 @@ class MainActivity : Activity() {
         }
         statusHint.text = when {
             !connected -> "Activez AutoLiker dans les réglages d'accessibilité."
-            !started -> "Appuyez sur Commencer : AFree s'ouvre et le bot démarre."
+            !started -> "Choisissez Shorts ou Vidéos, puis Commencer : AFree s'ouvre et le bot démarre."
             BotConfig.dryRun -> "Mode simulation : rien n'est touché, tout est journalisé."
             else -> "Ne touchez pas l'écran pendant que le bot travaille."
         }
 
         if (started) {
             startButton.text = "■  Arrêter"
-            startButton.background = gradient(color(R.color.red), Color.parseColor("#C62A4B"), 18)
+            startButton.background = gradient(color(R.color.red), Color.parseColor("#8E1B00"), 18)
         } else {
             startButton.text = "▶  Commencer"
             startButton.background = gradient(color(R.color.pink), color(R.color.orange), 18)
