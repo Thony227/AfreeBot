@@ -443,13 +443,29 @@ class TouchOverlay(private val service: AccessibilityService) {
                 dot.alpha = (255 * (1f - t)).toInt().coerceIn(0, 255)
                 canvas.drawCircle(r.x, r.y, 14f * (1f - 0.5f * t), dot)
             }
-            // Panneau permanent des yeux : état courant + extrait OCR, sans capter les gestes.
-            val panel = RectF(24f, height * 0.115f, (width - 24f).coerceAtMost(720f), height * 0.115f + 118f)
-            canvas.drawRoundRect(panel, 24f, 24f, pill)
-            canvas.drawRoundRect(panel, 24f, 24f, pillStroke)
-            canvas.drawText(eyeTitle, panel.left + 22f, panel.top + 39f, eyeTitlePaint)
-            val detail = eyeDetail.take(54)
-            canvas.drawText(detail, panel.left + 22f, panel.top + 82f, eyeDetailPaint)
+            // Panneau permanent des yeux : dimensions et textes adaptés à la densité et à l'écran.
+            val density = resources.displayMetrics.density
+            val margin = 12f * density
+            val panelWidth = (width - 2f * margin).coerceAtMost(420f * density)
+            val panelHeight = 76f * density
+            val panel = RectF(margin, height * 0.115f, margin + panelWidth, height * 0.115f + panelHeight)
+            canvas.drawRoundRect(panel, 16f * density, 16f * density, pill)
+            canvas.drawRoundRect(panel, 16f * density, 16f * density, pillStroke)
+            eyeTitlePaint.textSize = 13f * density
+            eyeDetailPaint.textSize = 11f * density
+            val textLeft = panel.left + 12f * density
+            val maxTextWidth = panel.width() - 24f * density
+            var title = eyeTitle
+            while (title.isNotEmpty() && eyeTitlePaint.measureText(title) > maxTextWidth) {
+                title = title.dropLast(1)
+            }
+            var detail = eyeDetail
+            while (detail.isNotEmpty() && eyeDetailPaint.measureText(detail) > maxTextWidth) {
+                detail = detail.dropLast(2)
+            }
+            if (detail.length < eyeDetail.length && detail.length > 2) detail = detail.dropLast(1) + "…"
+            canvas.drawText(title, textLeft, panel.top + 27f * density, eyeTitlePaint)
+            canvas.drawText(detail, textLeft, panel.top + 53f * density, eyeDetailPaint)
             if (banner.isNotEmpty() && now < bannerUntil) {
                 val w = text.measureText(banner) + 80f
                 val left = (width - w) / 2f
