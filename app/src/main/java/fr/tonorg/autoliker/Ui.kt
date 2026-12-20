@@ -508,7 +508,7 @@ class TouchOverlay(private val service: AccessibilityService) {
     fun vision(title: String, detail: String) {
         val v = view ?: return
         v.eyeTitle = title.take(32)
-        v.eyeDetail = detail.replace('\\n', ' ').take(90)
+        v.eyeDetail = detail.replace('\n', ' ').take(90)
         v.postInvalidateOnAnimation()
     }
 
