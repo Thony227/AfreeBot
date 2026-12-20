@@ -2,6 +2,7 @@ package fr.tonorg.autoliker
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.hardware.HardwareBuffer
 import android.os.Build
 import android.view.Display
@@ -20,7 +21,8 @@ data class VisionSnapshot(
     val width: Int,
     val height: Int,
     val lines: List<VisionLine>,
-    val capturedAt: Long
+    val capturedAt: Long,
+    val visualSignature: Long
 ) {
     fun containsAny(vararg terms: String): Boolean =
         lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
@@ -78,6 +80,27 @@ object ScreenVision {
         )
     }
 
+    /**
+     * Empreinte légère de l'image entière. Elle permet de vérifier un changement visuel même
+     * lorsque l'OCR ne trouve aucun texte (vidéo sans sous-titres, image, etc.).
+     */
+    private fun visualSignature(bitmap: Bitmap): Long {
+        var hash = -3750763034362895579L // FNV-1a 64 bits
+        val columns = 24
+        val rows = 32
+        for (gy in 0 until rows) {
+            val y = ((gy + 0.5f) * bitmap.height / rows).toInt().coerceIn(0, bitmap.height - 1)
+            for (gx in 0 until columns) {
+                val x = ((gx + 0.5f) * bitmap.width / columns).toInt().coerceIn(0, bitmap.width - 1)
+                val pixel = bitmap.getPixel(x, y)
+                val quantized = ((Color.red(pixel) shr 4) shl 8) or
+                    ((Color.green(pixel) shr 4) shl 4) or (Color.blue(pixel) shr 4)
+                hash = (hash xor quantized.toLong()) * 1099511628211L
+            }
+        }
+        return hash
+    }
+
     private fun toSnapshot(bitmap: Bitmap, text: Text): VisionSnapshot {
         val lines = text.textBlocks.flatMap { block ->
             block.lines.mapNotNull { line ->
@@ -91,6 +114,6 @@ object ScreenVision {
                 )
             }
         }
-        return VisionSnapshot(bitmap.width, bitmap.height, lines, System.currentTimeMillis())
+        return VisionSnapshot(bitmap.width, bitmap.height, lines, System.currentTimeMillis(), visualSignature(bitmap))
     }
 }
