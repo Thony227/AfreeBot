@@ -550,11 +550,31 @@ class BotService : AccessibilityService() {
             Logger.log("vision-like", null, null, 0, "libellé OCR sans contrôle cliquable associé")
         }
 
-        // La forme du cœur est reconnue visuellement, mais elle ne suffit pas à connaître son
-        // état (aimé ou non aimé). On la journalise sans basculer aveuglément le Like.
-        snapshot.iconCandidates.filter { it.kind == VisualIconKind.HEART }.forEach {
-            Logger.log("vision-heart", it.bounds.exactCenterX(), it.bounds.exactCenterY(), 0,
-                "forme cœur détectée confidence=${"%.2f".format(it.confidence)} ; état aimé inconnu, aucune bascule")
+        // Le cœur est reconnu sur la capture actuelle. On distingue son contour (non aimé)
+        // de sa forme remplie (déjà aimé), puis on exige un contrôle cliquable sous le pictogramme.
+        val heart = snapshot.iconCandidates
+            .filter { it.kind == VisualIconKind.HEART }
+            .singleOrNull()
+        if (heart != null) {
+            when (heart.filled) {
+                true -> {
+                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                        "cœur rempli détecté : vidéo déjà aimée")
+                    return LikeTarget.AlreadyLiked
+                }
+                false -> {
+                    val clickable = clickableForVisualIcon(heart)
+                    if (clickable != null) {
+                        Logger.log("vision-heart", clickable.exactCenterX(), clickable.exactCenterY(), 0,
+                            "cœur contour reconnu et associé à un contrôle cliquable")
+                        return LikeTarget.Found(clickable, "vision-heart")
+                    }
+                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                        "cœur contour reconnu, mais aucun contrôle cliquable fiable sous l'icône")
+                }
+                null -> Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                    "cœur reconnu, état rempli/contour incertain : aucune bascule")
+            }
         }
         return null
     }
