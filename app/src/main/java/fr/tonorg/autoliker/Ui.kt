@@ -73,6 +73,30 @@ private fun clickableBounds(node: AccessibilityNodeInfo): Rect? {
     }
 }
 
+/**
+ * Revalide un contrôle choisi par l'agent visuel en recherchant exactement les mêmes
+ * limites dans l'arbre d'accessibilité courant. Le contrôle n'est jamais reconstruit
+ * depuis des coordonnées fixes et aucun clic n'est envoyé si l'arbre a changé.
+ */
+fun AccessibilityService.findClickableRectMatching(bounds: FrameBounds): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        var match: Rect? = null
+        walk(root, 0, IntArray(1)) { node ->
+            if (match != null || !node.isVisibleToUser || !node.isClickable || !node.isEnabled) return@walk
+            val current = rect(node)
+            if (current.left == bounds.left && current.top == bounds.top &&
+                current.right == bounds.right && current.bottom == bounds.bottom &&
+                !current.isEmpty) {
+                match = Rect(current)
+            }
+        }
+        return match
+    } finally {
+        recycleCompat(root)
+    }
+}
+
 /** Associe un indice visuel OCR au contrôle cliquable qui le contient sur l'écran courant. */
 fun AccessibilityService.findClickableRectContaining(x: Int, y: Int): Rect? {
     val root = rootInActiveWindow ?: return null
