@@ -577,9 +577,10 @@ class BotService : AccessibilityService() {
             .filter { it.kind == VisualIconKind.HEART }
             .singleOrNull()
         if (heart != null) {
+            val heartRect = heart.bounds.toRect()
             when (heart.filled) {
                 true -> {
-                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                    Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
                         "cœur rempli détecté : vidéo déjà aimée")
                     return LikeTarget.AlreadyLiked
                 }
@@ -602,11 +603,12 @@ class BotService : AccessibilityService() {
 
     /** Associe une icône visuelle à un contrôle cliquable proche, sans utiliser l'icône seule. */
     private fun clickableForVisualIcon(candidate: VisualIconCandidate): android.graphics.Rect? {
-        val cx = candidate.bounds.centerX()
-        val cy = candidate.bounds.centerY()
+        val iconBounds = candidate.bounds.toRect()
+        val cx = iconBounds.centerX()
+        val cy = iconBounds.centerY()
         val clickable = findClickableRectContaining(cx, cy) ?: return null
-        val maxWidth = (candidate.bounds.width() * 2.5f).toInt().coerceAtLeast(candidate.bounds.width())
-        val maxHeight = (candidate.bounds.height() * 2.5f).toInt().coerceAtLeast(candidate.bounds.height())
+        val maxWidth = (iconBounds.width() * 2.5f).toInt().coerceAtLeast(iconBounds.width())
+        val maxHeight = (iconBounds.height() * 2.5f).toInt().coerceAtLeast(iconBounds.height())
         if (clickable.width() > maxWidth || clickable.height() > maxHeight) return null
         return clickable
     }
