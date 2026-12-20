@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         }
 
         col.addView(TextView(this).apply {
-            text = "AutoLiker"
+            text = "Ermite Kyubi"
             textSize = 24f
         })
         serviceStatus = TextView(this).apply { setPadding(0, dp(4), 0, dp(8)) }

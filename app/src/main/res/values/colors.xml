@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kyubi_background">#120806</color>
+    <color name="kyubi_surface">#24100B</color>
+    <color name="kyubi_surface_elevated">#35140B</color>
+    <color name="kyubi_orange">#FF6A00</color>
+    <color name="kyubi_gold">#FFC247</color>
+    <color name="kyubi_red">#B82018</color>
+    <color name="kyubi_text">#FFF1DF</color>
+    <color name="kyubi_text_muted">#D8B9A0</color>
+    <color name="kyubi_black">#080403</color>
+</resources>

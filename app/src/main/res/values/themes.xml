@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ErmiteKyubi" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/kyubi_orange</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/kyubi_black</item>
+        <item name="android:navigationBarColor">@color/kyubi_black</item>
+        <item name="android:windowBackground">@color/kyubi_background</item>
+        <item name="android:colorBackground">@color/kyubi_background</item>
+        <item name="android:textColorPrimary">@color/kyubi_text</item>
+        <item name="android:textColorSecondary">@color/kyubi_text_muted</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

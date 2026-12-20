@@ -48,7 +48,7 @@ class BootReceiver : BroadcastReceiver() {
         )
         val notification = Notification.Builder(context, "autoliker_status")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("AutoLiker : service désactivé")
+            .setContentTitle("Ermite Kyubi : service désactivé")
             .setContentText("Touchez pour le réactiver dans les réglages d'accessibilité.")
             .setAutoCancel(true)
             .setContentIntent(pi)

@@ -476,7 +476,7 @@ class BotService : AccessibilityService() {
         ).build()
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("AutoLiker : $state$mode")
+            .setContentTitle("Ermite Kyubi : $state$mode")
             .setContentText("$actions actions · $likes likes")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
