@@ -23,6 +23,7 @@ data class VisionSnapshot(
     val lines: List<VisionLine>,
     val capturedAt: Long,
     val visualSignature: Long,
+    val iconCandidates: List<VisualIconCandidate>,
     val previewBitmap: Bitmap
 ) {
     fun containsAny(vararg terms: String): Boolean =
@@ -35,8 +36,8 @@ object ScreenVision {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     /**
-     * Capture via AccessibilityService.takeScreenshot (Android 11+), puis reconnaissance ML Kit.
-     * Le callback revient sur le thread principal.
+     * Capture via AccessibilityService.takeScreenshot (Android 11+), puis OCR et reconnaissance
+     * géométrique des icônes. Le callback revient sur le thread principal.
      */
     fun observe(service: AccessibilityService, callback: (Result<VisionSnapshot>) -> Unit) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -65,8 +66,13 @@ object ScreenVision {
                     }
                     recognizer.process(InputImage.fromBitmap(bitmap, 0))
                         .addOnSuccessListener { text ->
-                            callback(Result.success(toSnapshot(bitmap, text)))
-                            bitmap.recycle()
+                            try {
+                                callback(Result.success(toSnapshot(bitmap, text)))
+                            } catch (error: Exception) {
+                                callback(Result.failure(error))
+                            } finally {
+                                bitmap.recycle()
+                            }
                         }
                         .addOnFailureListener { error ->
                             bitmap.recycle()
@@ -121,6 +127,8 @@ object ScreenVision {
                 )
             }
         }
+        // Analyse la capture complète avant de la recycler. Seuls les rectangles et scores survivent.
+        val iconCandidates = VisualIconDetector.detect(bitmap)
         val cropLeft = (bitmap.width * 0.08f).toInt().coerceIn(0, bitmap.width - 1)
         val cropTop = (bitmap.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
         val cropWidth = (bitmap.width * 0.74f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.width - cropLeft)
@@ -131,7 +139,7 @@ object ScreenVision {
         crop.recycle()
         return VisionSnapshot(
             bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
-            visualSignature(bitmap), preview
+            visualSignature(bitmap), iconCandidates, preview
         )
     }
 }
