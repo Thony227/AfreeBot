@@ -102,12 +102,7 @@ internal object VisualIconDetector {
         }
     }
 
-    /**
-     * Distingue le cœur contour du cœur rempli en échantillonnant son intérieur.
-     * Les points sont relatifs au pictogramme détecté, jamais à l'écran.
-     */
-    /**
-     * AFree : le cœur orange signifie « déjà aimé » ; le cœur transparent signifie
+    /** AFree : le cœur orange signifie « déjà aimé » ; le cœur transparent signifie
      * « pas encore aimé ». On recherche donc la couleur orange dans plusieurs pixels
      * de l'intérieur, au lieu de supposer qu'un cœur rempli est uniformément clair.
      *
@@ -121,19 +116,38 @@ internal object VisualIconDetector {
             0.44f to 0.60f, 0.56f to 0.60f, 0.50f to 0.68f
         )
         val hsv = FloatArray(3)
-        var orangePixels = 0
-        for ((nx, ny) in samples) {
+        val hues = FloatArray(samples.size)
+        val saturations = FloatArray(samples.size)
+        val values = FloatArray(samples.size)
+        for (index in samples.indices) {
+            val (nx, ny) = samples[index]
             val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
             val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
             Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+            hues[index] = hsv[0]
+            saturations[index] = hsv[1]
+            values[index] = hsv[2]
+        }
+        return classifyHeartColorSamples(hues, saturations, values)
+    }
+
+    /** Pure classifier, kept separate so orange/transparent behavior is covered by JVM tests. */
+    internal fun classifyHeartColorSamples(
+        hues: FloatArray,
+        saturations: FloatArray,
+        values: FloatArray
+    ): Boolean? {
+        require(hues.size == saturations.size && hues.size == values.size)
+        if (hues.isEmpty()) return null
+        var orangePixels = 0
+        for (index in hues.indices) {
             // Large plage orange pour tolérer les variations de luminosité et de compression.
-            if (hsv[0] in 12f..55f && hsv[1] >= 0.42f && hsv[2] >= 0.38f) {
+            if (hues[index] in 12f..55f && saturations[index] >= 0.42f && values[index] >= 0.38f) {
                 orangePixels++
             }
         }
-
         // Une majorité d'échantillons orange confirme l'état aimé.
-        if (orangePixels >= 3) return true
+        if (orangePixels * 2 >= hues.size) return true
         // Aucun échantillon orange : cohérent avec le pictogramme transparent/non aimé.
         // Un ou deux pixels orange sont ambigus (contenu vidéo visible à travers le cœur).
         if (orangePixels == 0) return false
