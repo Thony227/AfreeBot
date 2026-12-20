@@ -1,67 +1,115 @@
 #!/usr/bin/env python3
-"""Evaluate OmniParser V2's full Florence-2 icon captioner on its reference GUI screenshot.
-
-This intentionally uses the complete captioner weights; it is not a tiny-model substitute.
-The result is qualitative and does not establish accuracy on AFree.
-"""
+"""Evaluate the complete MIT-licensed OmniParser V2 detector + Florence-2 captioner."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
-
-import torch
 from unittest.mock import patch
+
+import numpy as np
+import torch
 from huggingface_hub import hf_hub_download
-from PIL import Image
+from PIL import Image, ImageDraw
+from torchvision.ops import nms
 from transformers import AutoModelForCausalLM, AutoProcessor
 from transformers.dynamic_module_utils import get_imports
-from ultralytics import YOLO
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "build" / "captioner-evaluation"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 CAPTIONER_REVISION = "f836618135ee39af31251b0753bd7b2648eba98e"
+IMAGE_SIZE = 1280
+STRIDES = (8, 16, 32)
+CONF_THRESHOLD = 0.05
+IOU_THRESHOLD = 0.45
+
+
+def detect_regions(image: Image.Image, detector: torch.jit.ScriptModule):
+    width, height = image.size
+    scale = min(IMAGE_SIZE / width, IMAGE_SIZE / height)
+    resized = image.resize(
+        (round(width * scale), round(height * scale)),
+        Image.Resampling.BILINEAR,
+    )
+    # Official OmniParser v2 preprocessing is top-left anchored, not centered.
+    canvas = Image.new("RGB", (IMAGE_SIZE, IMAGE_SIZE), (114, 114, 114))
+    canvas.paste(resized, (0, 0))
+    tensor = (
+        torch.from_numpy(np.array(canvas))
+        .permute(2, 0, 1)
+        .float()[None]
+        .to(DEVICE)
+        / 255.0
+    )
+
+    with torch.inference_mode():
+        outputs = detector(tensor)
+
+    all_boxes, all_scores = [], []
+    for index, stride in enumerate(STRIDES):
+        class_scores = outputs[2 * index].sigmoid()[0, 0]
+        ltrb = outputs[2 * index + 1][0]
+        grid = class_scores.shape[-1]
+        gy, gx = torch.meshgrid(
+            torch.arange(grid, dtype=torch.float32, device=class_scores.device),
+            torch.arange(grid, dtype=torch.float32, device=class_scores.device),
+            indexing="ij",
+        )
+        center_x, center_y = gx + 0.5, gy + 0.5
+        left, top, right, bottom = ltrb
+        boxes = torch.stack(
+            [
+                (center_x - left) * stride,
+                (center_y - top) * stride,
+                (center_x + right) * stride,
+                (center_y + bottom) * stride,
+            ],
+            dim=-1,
+        ).reshape(-1, 4)
+        all_boxes.append(boxes)
+        all_scores.append(class_scores.reshape(-1))
+
+    boxes = torch.cat(all_boxes)
+    scores = torch.cat(all_scores)
+    keep = scores > CONF_THRESHOLD
+    boxes, scores = boxes[keep], scores[keep]
+    keep = nms(boxes, scores, IOU_THRESHOLD)
+    boxes, scores = boxes[keep], scores[keep]
+
+    boxes = boxes / scale
+    boxes[:, 0::2] = boxes[:, 0::2].clamp(0, width)
+    boxes[:, 1::2] = boxes[:, 1::2].clamp(0, height)
+    candidates = []
+    for box, score in zip(boxes.cpu().tolist(), scores.cpu().tolist()):
+        x1, y1, x2, y2 = [int(round(value)) for value in box]
+        if x2 > x1 and y2 > y1:
+            candidates.append((float(score), (x1, y1, x2, y2)))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-
     detector_path = hf_hub_download(
-        repo_id="Salesforce/GPA-GUI-Detector",
-        filename="model.pt",
+        repo_id="microsoft/OmniParser-v2.0",
+        filename="icon_detect_v3/model.pt",
+        revision="refs/pr/37",
     )
-    image_path = hf_hub_download(
+    reference_path = hf_hub_download(
         repo_id="Salesforce/GPA-GUI-Detector",
         filename="images/example_input.png",
     )
-    image = Image.open(image_path).convert("RGB")
+    image = Image.open(reference_path).convert("RGB")
 
-    detector = YOLO(detector_path)
-    detection_result = detector.predict(
-        source=image_path,
-        conf=0.05,
-        imgsz=1280,
-        verbose=False,
-    )[0]
-    boxes = detection_result.boxes
-    candidates = []
-    if boxes is not None:
-        for box, score in zip(boxes.xyxy.cpu().tolist(), boxes.conf.cpu().tolist()):
-            x1, y1, x2, y2 = [int(round(value)) for value in box]
-            x1 = max(0, min(x1, image.width - 1))
-            y1 = max(0, min(y1, image.height - 1))
-            x2 = max(x1 + 1, min(x2, image.width))
-            y2 = max(y1 + 1, min(y2, image.height))
-            candidates.append((float(score), (x1, y1, x2, y2)))
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    candidates = candidates[:12]
+    detector = torch.jit.load(detector_path, map_location=DEVICE).eval()
+    all_candidates = detect_regions(image, detector)
+    detected_region_count = len(all_candidates)
+    candidates = all_candidates[:12]
 
-    # Full OmniParser V2 fine-tuned Florence-2 captioner (about 1.08 GB).
     processor = AutoProcessor.from_pretrained(
         "microsoft/Florence-2-base",
         trust_remote_code=True,
     )
-    # Keep the 1.08 GB weights in the runner's cache, never inside the upload artifact.
     captioner_dir = Path.home() / ".cache" / "omniparser" / "icon_caption"
     captioner_dir.mkdir(parents=True, exist_ok=True)
     for filename in ("config.json", "generation_config.json", "model.safetensors"):
@@ -71,9 +119,9 @@ def main() -> None:
             local_dir=captioner_dir.parent,
             revision=CAPTIONER_REVISION,
         )
+
     def cpu_compatible_imports(filename):
         imports = get_imports(filename)
-        # Florence-2's remote code lists flash_attn unconditionally even when SDPA is selected.
         if str(filename).endswith("modeling_florence2.py") and "flash_attn" in imports:
             imports.remove("flash_attn")
         return imports
@@ -106,10 +154,7 @@ def main() -> None:
                 num_beams=3,
                 do_sample=False,
             )
-        caption = processor.batch_decode(
-            generated,
-            skip_special_tokens=True,
-        )[0].strip()
+        caption = processor.batch_decode(generated, skip_special_tokens=True)[0].strip()
         records.append({
             "index": index,
             "detector_confidence": round(score, 4),
@@ -118,12 +163,23 @@ def main() -> None:
         })
         print(f"icon[{index}] conf={score:.3f} bounds={bounds} caption={caption}")
 
+    annotated = image.copy()
+    draw = ImageDraw.Draw(annotated)
+    for index, (score, bounds) in enumerate(candidates):
+        draw.rectangle(bounds, outline=(0, 220, 255), width=3)
+        draw.text((bounds[0], max(0, bounds[1] - 16)), f"{index}:{score:.2f}", fill=(0, 220, 255))
+    annotated.save(OUT / "reference-detections.png")
+
     payload = {
         "device": DEVICE,
+        "detector": "microsoft/OmniParser-v2.0/icon_detect_v3",
+        "detector_revision": "refs/pr/37",
         "captioner": "microsoft/OmniParser-v2.0/icon_caption",
+        "captioner_revision": CAPTIONER_REVISION,
         "captioner_size_note": "Published checkpoint is approximately 1.08 GB",
         "reference_image": "Salesforce/GPA-GUI-Detector/images/example_input.png",
-        "candidate_count": len(candidates),
+        "detected_region_count": detected_region_count,
+        "captioned_region_count": len(records),
         "captions": records,
         "limitation": "Reference screenshot only; AFree accuracy and Android deployment are not validated.",
     }
@@ -131,7 +187,7 @@ def main() -> None:
         json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    (OUT / "reference-input.png").write_bytes(Path(image_path).read_bytes())
+    (OUT / "reference-input.png").write_bytes(Path(reference_path).read_bytes())
 
 
 if __name__ == "__main__":
