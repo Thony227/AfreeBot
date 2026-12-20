@@ -356,7 +356,7 @@ fun AccessibilityService.findVideoCardRects(): List<Rect> {
         val unique = candidates.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
         return unique.filter { candidate ->
             unique.none { other ->
-                other != candidate && other.contains(candidate) &&
+                other != candidate && candidate.contains(other) &&
                     other.width().toLong() * other.height() < candidate.width().toLong() * candidate.height()
             }
         }.sortedWith(compareBy<Rect> { it.top }.thenBy { it.left })
