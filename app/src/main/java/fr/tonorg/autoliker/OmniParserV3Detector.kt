@@ -152,8 +152,8 @@ internal class OmniParserV3Detector private constructor(
                         val planeSizeForLevel = grid * grid
                         val className = "class_s$stride"
                         val ltrbName = "ltrb_s$stride"
-                        val classOutput = result.get(className) as OnnxTensor
-                        val ltrbOutput = result.get(ltrbName) as OnnxTensor
+                        val classOutput = result.get(className).get() as OnnxTensor
+                        val ltrbOutput = result.get(ltrbName).get() as OnnxTensor
                         val classValues = classOutput.floatBuffer
                         val ltrbValues = ltrbOutput.floatBuffer
 
