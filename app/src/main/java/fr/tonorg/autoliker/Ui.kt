@@ -387,6 +387,8 @@ class TouchOverlay(private val service: AccessibilityService) {
         val ripples = ArrayList<Ripple>()
         var banner: String = ""
         var bannerUntil = 0L
+        var eyeTitle: String = "YEUX EN VEILLE"
+        var eyeDetail: String = "En attente d'une observation"
 
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -406,6 +408,15 @@ class TouchOverlay(private val service: AccessibilityService) {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        private val eyeTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FFFFB300")
+            textSize = 30f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        private val eyeDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 25f
+        }
 
         override fun onDraw(canvas: Canvas) {
             val now = SystemClock.uptimeMillis()
@@ -417,6 +428,13 @@ class TouchOverlay(private val service: AccessibilityService) {
                 dot.alpha = (255 * (1f - t)).toInt().coerceIn(0, 255)
                 canvas.drawCircle(r.x, r.y, 14f * (1f - 0.5f * t), dot)
             }
+            // Panneau permanent des yeux : état courant + extrait OCR, sans capter les gestes.
+            val panel = RectF(24f, height * 0.115f, (width - 24f).coerceAtMost(720f), height * 0.115f + 118f)
+            canvas.drawRoundRect(panel, 24f, 24f, pill)
+            canvas.drawRoundRect(panel, 24f, 24f, pillStroke)
+            canvas.drawText(eyeTitle, panel.left + 22f, panel.top + 39f, eyeTitlePaint)
+            val detail = eyeDetail.take(54)
+            canvas.drawText(detail, panel.left + 22f, panel.top + 82f, eyeDetailPaint)
             if (banner.isNotEmpty() && now < bannerUntil) {
                 val w = text.measureText(banner) + 80f
                 val left = (width - w) / 2f
@@ -468,6 +486,14 @@ class TouchOverlay(private val service: AccessibilityService) {
     fun tap(x: Float, y: Float) {
         val v = view ?: return
         v.ripples.add(Ripple(x, y, SystemClock.uptimeMillis()))
+        v.postInvalidateOnAnimation()
+    }
+
+    /** Met à jour le panneau des yeux avec ce que la dernière capture a réellement observé. */
+    fun vision(title: String, detail: String) {
+        val v = view ?: return
+        v.eyeTitle = title.take(32)
+        v.eyeDetail = detail.replace('\\n', ' ').take(90)
         v.postInvalidateOnAnimation()
     }
 
