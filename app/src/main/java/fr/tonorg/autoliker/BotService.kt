@@ -440,8 +440,15 @@ class BotService : AccessibilityService() {
             }
             val snapshot = result.getOrNull()
             if (snapshot != null) {
-                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature} icons=${snapshot.iconCandidates.joinToString { "${it.kind}:${"%.2f".format(it.confidence)}" }}: ${snapshot.describe()}")
-                val visualHints = snapshot.iconCandidates.joinToString { "${it.kind} ${(it.confidence * 100).toInt()}%" }
+                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature} icons=${snapshot.iconCandidates.joinToString { "${it.kind}:${"%.2f".format(it.confidence)}${if (it.kind == VisualIconKind.HEART) ":filled=${it.filled}" else ""}" }}: ${snapshot.describe()}")
+                val visualHints = snapshot.iconCandidates.joinToString { candidate ->
+                    val state = if (candidate.kind == VisualIconKind.HEART) when (candidate.filled) {
+                        true -> " · rempli"
+                        false -> " · contour"
+                        null -> " · état incertain"
+                    } else ""
+                    "${candidate.kind} ${(candidate.confidence * 100).toInt()}%$state"
+                }
                 val visionDetail = listOf(
                     snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" },
                     visualHints
