@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Ermite Kyubi</string>
     <string name="service_label">Ermite Kyubi</string>
-    <string name="service_description">Pilote l'interface de l'application AFree par des gestes tactiles (appuis et glissements) à la place de l'utilisateur. Aucune donnée n'est envoyée sur le réseau.</string>
+    <string name="service_description">Pilote l\'interface de l\'application AFree par des gestes tactiles (appuis et glissements) à la place de l\'utilisateur. Aucune donnée n\'est envoyée sur le réseau.</string>
 </resources>
