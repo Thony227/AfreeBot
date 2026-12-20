@@ -518,9 +518,8 @@ class BotService : AccessibilityService() {
                     later(Human.settle() + Human.gap()) {
                         ScreenVision.observe(this) { after ->
                             val nextSnapshot = after.getOrNull()
-                            val changed = nextSnapshot?.let {
-                                snap == null || it.visualSignature != snap.visualSignature
-                            } ?: false
+                            val changed = snap != null && nextSnapshot != null &&
+                                nextSnapshot.visualSignature != snap.visualSignature
                             Logger.log("refresh-verify", null, null, 0, if (changed) "image modifiée" else "changement non confirmé")
                             if (changed) {
                                 refreshes++
