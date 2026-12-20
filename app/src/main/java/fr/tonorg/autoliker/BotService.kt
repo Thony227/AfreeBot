@@ -466,6 +466,20 @@ class BotService : AccessibilityService() {
 
     private fun actAfterObservation(snapshot: VisionSnapshot?) {
         if (BotConfig.paused) { idleTick(); return }
+        if (snapshot != null) {
+            val currentControls = captureVisibleControls()
+            val decision = VisualAgent.decide(snapshot, currentControls)
+            Logger.log(
+                "agent-decision", null, null, 0,
+                "scene=${decision.scene} intent=${decision.intent} confiance=${"%.2f".format(decision.confidence)} " +
+                    "controls=${currentControls.size} reason=${decision.reason}"
+            )
+            overlay.vision(
+                "AGENT · ${decision.scene}",
+                "${decision.intent} · ${(decision.confidence * 100).toInt()}% · ${decision.reason}",
+                snapshot.previewBitmap
+            )
+        }
         if (BotConfig.mode == BotConfig.MODE_SHORTS) {
             if (isEndOfFeed(snapshot)) {
                 Logger.log("feed-end", null, null, 0, "message de fin de fil détecté par OCR")
