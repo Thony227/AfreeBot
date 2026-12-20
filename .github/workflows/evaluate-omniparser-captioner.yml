@@ -1,0 +1,38 @@
+name: Evaluate OmniParser Florence-2 captioner
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ermite-visual-agent
+    paths:
+      - "tools/gui_model/evaluate_omniparser_captioner.py"
+      - ".github/workflows/evaluate-omniparser-captioner.yml"
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install CPU inference stack
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install ultralytics transformers==4.44.2 timm einops huggingface_hub pillow
+
+      - name: Run full Florence-2 icon captioner
+        run: python tools/gui_model/evaluate_omniparser_captioner.py
+
+      - name: Upload captioner evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: omniparser-florence2-captioner-evaluation
+          path: build/captioner-evaluation/**
+          if-no-files-found: error
+          retention-days: 14
