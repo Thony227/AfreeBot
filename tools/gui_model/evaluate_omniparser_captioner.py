@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 from huggingface_hub import hf_hub_download
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from torchvision.ops import nms
 from transformers import AutoModelForCausalLM, AutoProcessor
 from transformers.dynamic_module_utils import get_imports
@@ -136,14 +136,20 @@ def main() -> None:
 
     records = []
     for index, (score, bounds) in enumerate(candidates):
-        # Preserve the detected region's original aspect ratio. Squashing long controls
-        # into 64x64 is a known source of incorrect Florence-2 captions.
+        # Preserve the detected region's aspect ratio inside a square canvas.
+        # Florence-2 requires square feature maps; padding avoids stretching the crop.
         crop = image.crop(bounds)
+        crop = ImageOps.pad(
+            crop,
+            (64, 64),
+            method=Image.Resampling.BICUBIC,
+            color=(114, 114, 114),
+            centering=(0.5, 0.5),
+        )
         inputs = processor(
             images=[crop],
             text=["<CAPTION>"],
             return_tensors="pt",
-            do_resize=False,
         )
         inputs = {key: value.to(DEVICE) for key, value in inputs.items()}
         if DEVICE == "cuda" and "pixel_values" in inputs:
