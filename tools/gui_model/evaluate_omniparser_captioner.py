@@ -64,7 +64,7 @@ def main() -> None:
         hf_hub_download(
             repo_id="microsoft/OmniParser-v2.0",
             filename=f"icon_caption/{filename}",
-            local_dir=captioner_dir,
+            local_dir=OUT,
         )
     captioner = AutoModelForCausalLM.from_pretrained(
         str(captioner_dir),
