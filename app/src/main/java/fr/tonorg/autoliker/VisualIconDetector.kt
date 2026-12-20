@@ -14,7 +14,7 @@ enum class VisualIconKind { HEART, REFRESH }
 
 data class VisualIconCandidate(
     val kind: VisualIconKind,
-    val bounds: Rect,
+    val bounds: FrameBounds,
     val confidence: Float,
     /** Pour le cœur : true = rempli, false = contour, null = état indéterminé. */
     val filled: Boolean? = null
@@ -98,7 +98,7 @@ internal object VisualIconDetector {
         // Seuil conservateur : un simple cercle ou une zone texturée ne suffit pas.
         if (best != null && bestScore >= 0.74f) {
             val filled = if (kind == VisualIconKind.HEART) isHeartFilled(bitmap, best) else null
-            output.add(VisualIconCandidate(kind, best, bestScore, filled))
+            output.add(VisualIconCandidate(kind, FrameBounds(best.left, best.top, best.right, best.bottom), bestScore, filled))
         }
     }
 
