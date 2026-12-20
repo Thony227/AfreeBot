@@ -415,38 +415,42 @@ class BotService : AccessibilityService() {
 
     /** Fin du visionnage : décide du like, puis glisse vers la vidéo suivante. */
     private fun act() {
-        if (BotConfig.paused) {
-            idleTick()
-            return
+        if (BotConfig.paused) { idleTick(); return }
+        // Les yeux observent chaque vidéo avant toute décision.
+        ScreenVision.observe(this) { result ->
+            if (!started) return@observe
+            val snapshot = result.getOrNull()
+            if (snapshot != null) {
+                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height}: ${snapshot.describe()}")
+                overlay.message("Yeux actifs · ${snapshot.lines.size} lignes")
+            } else {
+                Logger.log("vision", null, null, 0, "capture/OCR indisponible")
+                overlay.message("Vision indisponible · accessibilité")
+            }
+            actAfterObservation()
         }
+    }
+
+    private fun actAfterObservation() {
+        if (BotConfig.paused) { idleTick(); return }
         if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
-
         val (sw, sh) = screenSize()
-        val w = sw
-        val h = sh
         val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
-
         if (!Human.likes()) {
             Logger.log("decision", null, null, 0, "no-like")
-            next(w, h, slip == Slip.BACK)
+            next(sw, sh, slip == Slip.BACK)
             return
         }
-
         when (val target = findLikeTarget()) {
-            is LikeTarget.AlreadyLiked -> {
-                Logger.log("decision", null, null, 0, "already-liked")
-                next(w, h, slip == Slip.BACK)
-            }
+            is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
             is LikeTarget.Found -> {
                 val r = target.rect
-                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, w, h)
+                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, sw, sh)
             }
             is LikeTarget.NotFound -> {
-                // Pas de coordonnées fixes : un appui de repli peut tomber dans le vide
-                // lorsque le ratio, les barres système ou la mise en page changent.
-                Logger.log("decision", null, null, 0, "like target not accessible; safe skip (no blind tap)")
-                overlay.message("Like non détecté · passage à la suite")
-                next(w, h, slip == Slip.BACK)
+                Logger.log("decision", null, null, 0, "like target not identified; safe skip")
+                overlay.message("Like non identifié · aucune action")
+                next(sw, sh, slip == Slip.BACK)
             }
         }
     }
@@ -494,30 +498,36 @@ class BotService : AccessibilityService() {
             later(Human.settle()) { tick() }
             return
         }
-        if (BotConfig.mode == BotConfig.MODE_SHORTS && stuckRefreshes <= 1) {
-            // Priorité au rectangle réel exposé par l'accessibilité, indépendant du modèle de téléphone.
-            val refreshRect = findVisibleLabelRect(listOf("actualiser", "actualisation", "rafraîchir", "refresh"))
-            if (refreshRect != null) {
-                press(refreshRect.exactCenterX(), refreshRect.exactCenterY(), "refresh-accessibility") {
+        if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+            // Recherche de la flèche en haut à droite sur la capture actuelle.
+            ScreenVision.observe(this) { result ->
+                if (!started) return@observe
+                val snap = result.getOrNull()
+                val ocrRect = snap?.lines?.firstOrNull {
+                    (it.value.contains("actualiser", true) || it.value.contains("refresh", true)) &&
+                    it.left > snap.width * 0.68 && it.top < snap.height * 0.28
+                }?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+                val target = ocrRect ?: findRefreshControlRect()
+                if (target == null) {
+                    Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
+                    overlay.message("Flèche non identifiée · attente")
                     later(Human.settle() + Human.gap()) { tick() }
+                    return@observe
                 }
-                return
+                press(target.exactCenterX(), target.exactCenterY(), "refresh-top-right") {
+                    later(Human.settle() + Human.gap()) {
+                        ScreenVision.observe(this) { after ->
+                            val changed = after.getOrNull()?.let { it.describe() != snap?.describe() } ?: false
+                            Logger.log("refresh-verify", null, null, 0, if (changed) "contenu modifié" else "changement non confirmé")
+                            if (changed) { refreshes++; statRefreshes = refreshes; updateNotification() }
+                            tick()
+                        }
+                    }
+                }
             }
-            // Si le bouton n'est pas exposé, continuer avec le geste natif tirer-pour-actualiser.
-            Logger.log("refresh", null, null, 0, "refresh control not exposed; use pull gesture")
+            return
         }
-        val g = gen
-        val holder = arrayOfNulls<SwipePlan>(1)
-        holder[0] = pullRefresh(sh, sw) { ok ->
-            if (running && g == gen) {
-                val plan = holder[0]
-                Logger.log("refresh", plan?.x0, plan?.y0, plan?.totalMs ?: 0L, if (ok) "ok" else "failed")
-                actions++
-                if (ok) markProgress()
-                updateNotification()
-                later(Human.settle() + Human.gap()) { tick() }
-            }
-        }
+        Logger.log("refresh", null, null, 0, "actualisation automatique réservée au mode Shorts")
     }
 
     /** Applique le like (avec le raté éventuel), puis enchaîne sur le glissement. */
