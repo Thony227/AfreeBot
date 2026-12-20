@@ -637,20 +637,44 @@ class BotService : AccessibilityService() {
                     return@observe
                 }
                 snap?.previewBitmap?.recycle()
+                // Le hash des pixels centraux varie aussi pendant la lecture normale d'une vidéo.
+                // On mémorise donc l'arbre d'accessibilité avant le clic et on exige un changement
+                // de contenu OCR ou de structure/texte accessible pour confirmer le rechargement.
+                val beforeAccessibilitySignature = screenSignature()
                 press(target.exactCenterX(), target.exactCenterY(), "refresh-top-right") {
                     later(Human.settle() + Human.gap()) {
                         ScreenVision.observe(this) { after ->
                             val nextSnapshot = after.getOrNull()
-                            val changed = snap != null && nextSnapshot != null &&
+                            val afterAccessibilitySignature = screenSignature()
+                            val textChanged = snap != null && nextSnapshot != null &&
+                                snap.textSignature != 0L &&
+                                nextSnapshot.textSignature != 0L &&
+                                nextSnapshot.textSignature != snap.textSignature
+                            val accessibilityChanged = beforeAccessibilitySignature != 0 &&
+                                afterAccessibilitySignature != 0 &&
+                                beforeAccessibilitySignature != afterAccessibilitySignature
+                            val pixelsChanged = snap != null && nextSnapshot != null &&
                                 nextSnapshot.visualSignature != snap.visualSignature
-                            Logger.log("refresh-verify", null, null, 0, if (changed) "image modifiée" else "changement non confirmé")
+                            val changed = textChanged || accessibilityChanged
+                            Logger.log(
+                                "refresh-verify", null, null, 0,
+                                "confirmé=$changed texte=$textChanged accessibilité=$accessibilityChanged pixels=$pixelsChanged"
+                            )
                             if (changed) {
                                 refreshes++
                                 statRefreshes = refreshes
                                 updateNotification()
-                                overlay.vision("ACTUALISATION CONFIRMÉE", nextSnapshot?.describe()?.ifBlank { "Nouveau contenu visuel détecté" } ?: "Image modifiée", nextSnapshot?.previewBitmap)
+                                overlay.vision(
+                                    "ACTUALISATION CONFIRMÉE",
+                                    nextSnapshot?.describe()?.ifBlank { "Nouveau contenu détecté" } ?: "Contenu accessible modifié",
+                                    nextSnapshot?.previewBitmap
+                                )
                             } else {
-                                overlay.vision("ACTUALISATION NON CONFIRMÉE", "L'écran semble identique · nouvelle observation nécessaire", nextSnapshot?.previewBitmap)
+                                nextSnapshot?.previewBitmap?.recycle()
+                                overlay.vision(
+                                    "ACTUALISATION NON CONFIRMÉE",
+                                    if (pixelsChanged) "Vidéo animée, mais fil non confirmé" else "Contenu identique · nouvelle observation nécessaire"
+                                )
                             }
                             tick()
                         }
