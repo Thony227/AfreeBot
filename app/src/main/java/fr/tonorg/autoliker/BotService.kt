@@ -184,13 +184,16 @@ class BotService : AccessibilityService() {
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
                 return@later
             }
-            val (x, y, how) = if (target is LikeTarget.Found) {
-                Triple(target.rect.exactCenterX(), target.rect.exactCenterY(), target.how)
-            } else {
-                Triple((w * Targets.FALLBACK_X_FRACTION).toFloat(), (h * Targets.FALLBACK_Y_FRACTION).toFloat(), "fallback")
+            if (target !is LikeTarget.Found) {
+                overlay.message("Bouton like non détecté : aucun appui envoyé")
+                Logger.log("test", null, null, 0, "like target not found; safe skip")
+                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+                return@later
             }
+            val x = target.rect.exactCenterX()
+            val y = target.rect.exactCenterY()
             overlay.message("Test : appui sur le cœur")
-            press(x, y, "test-like:$how") {
+            press(x, y, "test-like:${target.how}") {
                 overlay.message("❤ Appui envoyé")
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
             }
@@ -439,10 +442,11 @@ class BotService : AccessibilityService() {
                 like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, w, h)
             }
             is LikeTarget.NotFound -> {
-                val videos = BotConfig.mode == BotConfig.MODE_VIDEOS
-                val fx = (w * (if (videos) Targets.VIDEO_LIKE_X_FRACTION else Targets.FALLBACK_X_FRACTION)).toFloat()
-                val fy = (h * (if (videos) Targets.VIDEO_LIKE_Y_FRACTION else Targets.FALLBACK_Y_FRACTION)).toFloat()
-                like(fx, fy, Targets.MIN_NODE_PX * 2, "fallback", slip, w, h)
+                // Pas de coordonnées fixes : un appui de repli peut tomber dans le vide
+                // lorsque le ratio, les barres système ou la mise en page changent.
+                Logger.log("decision", null, null, 0, "like target not accessible; safe skip (no blind tap)")
+                overlay.message("Like non détecté · passage à la suite")
+                next(w, h, slip == Slip.BACK)
             }
         }
     }
@@ -491,13 +495,16 @@ class BotService : AccessibilityService() {
             return
         }
         if (BotConfig.mode == BotConfig.MODE_SHORTS && stuckRefreshes <= 1) {
-            // Shorts : bouton d'actualisation en haut à droite.
-            val bx = (sw * Targets.SHORTS_REFRESH_X_FRACTION).toFloat()
-            val by = (sh * Targets.SHORTS_REFRESH_Y_FRACTION).toFloat()
-            press(bx, by, "refresh-button") {
-                later(Human.settle() + Human.gap()) { tick() }
+            // Priorité au rectangle réel exposé par l'accessibilité, indépendant du modèle de téléphone.
+            val refreshRect = findVisibleLabelRect(listOf("actualiser", "actualisation", "rafraîchir", "refresh"))
+            if (refreshRect != null) {
+                press(refreshRect.exactCenterX(), refreshRect.exactCenterY(), "refresh-accessibility") {
+                    later(Human.settle() + Human.gap()) { tick() }
+                }
+                return
             }
-            return
+            // Si le bouton n'est pas exposé, continuer avec le geste natif tirer-pour-actualiser.
+            Logger.log("refresh", null, null, 0, "refresh control not exposed; use pull gesture")
         }
         val g = gen
         val holder = arrayOfNulls<SwipePlan>(1)
