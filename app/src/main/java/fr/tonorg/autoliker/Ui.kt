@@ -404,6 +404,8 @@ class TouchOverlay(private val service: AccessibilityService) {
         var bannerUntil = 0L
         var eyeTitle: String = "YEUX EN VEILLE"
         var eyeDetail: String = "En attente d'une observation"
+        var eyePreview: android.graphics.Bitmap? = null
+        private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -454,7 +456,9 @@ class TouchOverlay(private val service: AccessibilityService) {
             eyeTitlePaint.textSize = 13f * density
             eyeDetailPaint.textSize = 11f * density
             val textLeft = panel.left + 12f * density
-            val maxTextWidth = panel.width() - 24f * density
+            val preview = eyePreview
+            val previewWidth = if (preview != null) 44f * density else 0f
+            val maxTextWidth = panel.width() - 24f * density - previewWidth - if (preview != null) 10f * density else 0f
             var title = eyeTitle
             while (title.isNotEmpty() && eyeTitlePaint.measureText(title) > maxTextWidth) {
                 title = title.dropLast(1)
@@ -466,6 +470,18 @@ class TouchOverlay(private val service: AccessibilityService) {
             if (detail.length < eyeDetail.length && detail.length > 2) detail = detail.dropLast(1) + "…"
             canvas.drawText(title, textLeft, panel.top + 27f * density, eyeTitlePaint)
             canvas.drawText(detail, textLeft, panel.top + 53f * density, eyeDetailPaint)
+            if (preview != null && !preview.isRecycled) {
+                val previewRect = RectF(
+                    panel.right - 12f * density - previewWidth,
+                    panel.top + 9f * density,
+                    panel.right - 12f * density,
+                    panel.bottom - 9f * density
+                )
+                canvas.save()
+                canvas.clipRoundRect(previewRect, 7f * density, 7f * density)
+                canvas.drawBitmap(preview, null, previewRect, previewPaint)
+                canvas.restore()
+            }
             if (banner.isNotEmpty() && now < bannerUntil) {
                 val w = text.measureText(banner) + 80f
                 val left = (width - w) / 2f
@@ -506,6 +522,8 @@ class TouchOverlay(private val service: AccessibilityService) {
     fun hide() {
         val v = view ?: return
         view = null
+        v.eyePreview?.takeIf { !it.isRecycled }?.recycle()
+        v.eyePreview = null
         try {
             service.getSystemService(WindowManager::class.java).removeView(v)
         } catch (e: Exception) {
@@ -521,10 +539,17 @@ class TouchOverlay(private val service: AccessibilityService) {
     }
 
     /** Met à jour le panneau des yeux avec ce que la dernière capture a réellement observé. */
-    fun vision(title: String, detail: String) {
-        val v = view ?: return
+    fun vision(title: String, detail: String, preview: android.graphics.Bitmap? = null) {
+        val v = view ?: run {
+            preview?.recycle()
+            return
+        }
         v.eyeTitle = title.take(32)
         v.eyeDetail = detail.replace('\n', ' ').take(90)
+        if (preview != null && preview !== v.eyePreview) {
+            v.eyePreview?.takeIf { !it.isRecycled }?.recycle()
+            v.eyePreview = preview
+        }
         v.postInvalidateOnAnimation()
     }
 
