@@ -49,6 +49,8 @@ jobs:
           path: |
             build/gui-model/gpa-gui-detector.onnx
             build/gui-model/model-metadata.json
+            build/gui-model/reference-detections.json
+            build/gui-model/reference-example/**
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
