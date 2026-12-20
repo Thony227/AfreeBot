@@ -10,9 +10,11 @@ import json
 from pathlib import Path
 
 import torch
+from unittest.mock import patch
 from huggingface_hub import hf_hub_download
 from PIL import Image
 from transformers import AutoModelForCausalLM, AutoProcessor
+from transformers.dynamic_module_utils import get_imports
 from ultralytics import YOLO
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,11 +68,20 @@ def main() -> None:
             filename=f"icon_caption/{filename}",
             local_dir=OUT,
         )
-    captioner = AutoModelForCausalLM.from_pretrained(
-        str(captioner_dir),
-        torch_dtype=torch.float16 if DEVICE == "cuda" else torch.float32,
-        trust_remote_code=True,
-    ).to(DEVICE).eval()
+    def cpu_compatible_imports(filename):
+        imports = get_imports(filename)
+        # Florence-2's remote code lists flash_attn unconditionally even when SDPA is selected.
+        if str(filename).endswith("modeling_florence2.py") and "flash_attn" in imports:
+            imports.remove("flash_attn")
+        return imports
+
+    with patch("transformers.dynamic_module_utils.get_imports", cpu_compatible_imports):
+        captioner = AutoModelForCausalLM.from_pretrained(
+            str(captioner_dir),
+            torch_dtype=torch.float16 if DEVICE == "cuda" else torch.float32,
+            attn_implementation="sdpa",
+            trust_remote_code=True,
+        ).to(DEVICE).eval()
 
     records = []
     for index, (score, bounds) in enumerate(candidates):
