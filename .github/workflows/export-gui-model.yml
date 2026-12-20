@@ -24,10 +24,11 @@ jobs:
       - name: Install model conversion and validation tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ultralytics onnx onnxruntime huggingface_hub pillow
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxruntime huggingface_hub pillow numpy
 
-      - name: Download and export the full GPA-GUI-Detector checkpoint
-        run: python tools/gui_model/export_gpa_gui.py
+      - name: Export the official OmniParser V2 YOLOv9-E detector
+        run: python tools/gui_model/export_omniparser_v3.py
 
       - uses: actions/setup-java@v4
         with:
@@ -39,7 +40,7 @@ jobs:
       - name: Bundle the validated full-precision detector
         run: |
           mkdir -p app/src/main/assets/models
-          cp build/gui-model/gpa-gui-detector.onnx app/src/main/assets/models/gpa-gui-detector.onnx
+          cp build/gui-model/omniparser-icon-detect-v3.onnx app/src/main/assets/models/omniparser-icon-detect-v3.onnx
           ./gradlew assembleRelease --stacktrace
 
       - name: Upload ONNX model and Android APKs
@@ -47,7 +48,7 @@ jobs:
         with:
           name: gpa-gui-detector-android-package
           path: |
-            build/gui-model/gpa-gui-detector.onnx
+            build/gui-model/omniparser-icon-detect-v3.onnx
             build/gui-model/model-metadata.json
             build/gui-model/reference-detections.json
             build/gui-model/reference-example/**
