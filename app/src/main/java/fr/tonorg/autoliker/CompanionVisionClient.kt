@@ -43,14 +43,14 @@ internal object CompanionVisionClient {
     fun observe(
         snapshot: VisionSnapshot,
         controls: List<VisibleControl>,
-        callback: (PcVisionObservation?) -> Unit
+        callback: (Result<PcVisionObservation>) -> Unit
     ) {
         if (snapshot.screenshotJpeg.isEmpty() || !busy.compareAndSet(false, true)) return
         executor.execute {
             val result = runCatching {
                 val endpoint = discoverCompanion() ?: error("Compagnon PC introuvable sur le réseau local")
                 postObservation(endpoint, snapshot, controls)
-            }.getOrNull()
+            }
             busy.set(false)
             callback(result)
         }
