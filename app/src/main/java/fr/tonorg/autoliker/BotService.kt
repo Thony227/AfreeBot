@@ -591,7 +591,7 @@ class BotService : AccessibilityService() {
                             "cœur contour reconnu et associé à un contrôle cliquable")
                         return LikeTarget.Found(clickable, "vision-heart")
                     }
-                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                    Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
                         "cœur contour reconnu, mais aucun contrôle cliquable fiable sous l'icône")
                 }
                 null -> Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
