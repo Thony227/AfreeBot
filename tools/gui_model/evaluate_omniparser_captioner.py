@@ -58,8 +58,16 @@ def main() -> None:
         "microsoft/Florence-2-base",
         trust_remote_code=True,
     )
+    captioner_dir = OUT / "icon_caption"
+    captioner_dir.mkdir(parents=True, exist_ok=True)
+    for filename in ("config.json", "generation_config.json", "model.safetensors"):
+        hf_hub_download(
+            repo_id="microsoft/OmniParser-v2.0",
+            filename=f"icon_caption/{filename}",
+            local_dir=captioner_dir,
+        )
     captioner = AutoModelForCausalLM.from_pretrained(
-        "microsoft/OmniParser-v2.0",
+        str(captioner_dir),
         torch_dtype=torch.float16 if DEVICE == "cuda" else torch.float32,
         trust_remote_code=True,
     ).to(DEVICE).eval()
