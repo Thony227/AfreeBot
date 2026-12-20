@@ -22,7 +22,8 @@ data class VisionSnapshot(
     val height: Int,
     val lines: List<VisionLine>,
     val capturedAt: Long,
-    val visualSignature: Long
+    val visualSignature: Long,
+    val previewBitmap: Bitmap
 ) {
     fun containsAny(vararg terms: String): Boolean =
         lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
@@ -120,6 +121,17 @@ object ScreenVision {
                 )
             }
         }
-        return VisionSnapshot(bitmap.width, bitmap.height, lines, System.currentTimeMillis(), visualSignature(bitmap))
+        val cropLeft = (bitmap.width * 0.08f).toInt().coerceIn(0, bitmap.width - 1)
+        val cropTop = (bitmap.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
+        val cropWidth = (bitmap.width * 0.74f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.width - cropLeft)
+        val cropHeight = (bitmap.height * 0.62f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.height - cropTop)
+        val crop = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
+        val previewHeight = (96f * cropHeight / cropWidth).toInt().coerceAtLeast(96)
+        val preview = Bitmap.createScaledBitmap(crop, 96, previewHeight, true)
+        crop.recycle()
+        return VisionSnapshot(
+            bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
+            visualSignature(bitmap), preview
+        )
     }
 }
