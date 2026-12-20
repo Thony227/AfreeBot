@@ -36,24 +36,10 @@ data class AgentDecision(
  */
 internal object VisualAgent {
     fun decide(snapshot: VisionSnapshot, controls: List<VisibleControl>): AgentDecision {
-        val words = snapshot.lines.map { it.value.trim().lowercase() }.filter { it.isNotEmpty() }
-        val joined = words.joinToString(" ")
-        val hasShorts = words.any { it == "shorts" || it.contains("shorts") }
-        val hasVideoMetadata = words.any { it.length >= 3 } &&
-            (words.any { it.matches(Regex(".*\\d+(?:[.,]\\d+)?\\s*[kKmM]?\\s*.*")) } ||
-             words.any { it.contains("abonné") || it.contains("subscriber") || it.contains("vues") || it.contains("views") })
-        val endMessage = listOf("plus de vidéos", "aucune vidéo", "no more videos", "you're all caught up",
-            "end of feed", "reviens plus tard").any { joined.contains(it) }
-
-        if (endMessage) {
+        val scene = classifyScene(snapshot.lines.map { it.value })
+        if (scene == SceneKind.END_OF_FEED) {
             return AgentDecision(SceneKind.END_OF_FEED, AgentIntent.REFRESH_FEED, 0.92f,
                 "Message de fin de fil reconnu par le texte de l'image.")
-        }
-
-        val scene = when {
-            hasShorts && hasVideoMetadata -> SceneKind.SHORTS_FEED
-            hasVideoMetadata -> SceneKind.VIDEO_PLAYER
-            else -> SceneKind.UNKNOWN
         }
 
         val heart = snapshot.iconCandidates
@@ -98,5 +84,31 @@ internal object VisualAgent {
         val x = inner.centerX()
         val y = inner.centerY()
         return outer.contains(x, y)
+    }
+}
+
+
+/** Pure text-based scene classifier, kept separate so its assumptions can be unit-tested. */
+internal fun classifyScene(rawLines: List<String>): SceneKind {
+    val words = rawLines.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    val joined = words.joinToString(" ")
+    val endMessage = listOf(
+        "plus de vidéos", "aucune vidéo", "no more videos", "you're all caught up",
+        "end of feed", "reviens plus tard"
+    ).any { joined.contains(it) }
+    if (endMessage) return SceneKind.END_OF_FEED
+
+    val hasShorts = words.any { it == "shorts" || it.contains("shorts") }
+    val hasVideoMetadata = words.any { it.length >= 3 } && (
+        words.any { it.matches(Regex(".*\\d+(?:[.,]\\d+)?\\s*[kKmM]?\\s*.*")) } ||
+        words.any {
+            it.contains("abonné") || it.contains("subscriber") ||
+                it.contains("vues") || it.contains("views")
+        }
+    )
+    return when {
+        hasShorts && hasVideoMetadata -> SceneKind.SHORTS_FEED
+        hasVideoMetadata -> SceneKind.VIDEO_PLAYER
+        else -> SceneKind.UNKNOWN
     }
 }
