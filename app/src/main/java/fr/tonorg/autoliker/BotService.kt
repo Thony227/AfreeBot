@@ -672,7 +672,7 @@ class BotService : AccessibilityService() {
                                 nextSnapshot?.previewBitmap?.recycle()
                                 overlay.vision(
                                     "ACTUALISATION NON CONFIRMÉE",
-                                    if (pixelsChanged) "Vidéo animée, mais fil non confirmé" else "Contenu identique · nouvelle observation nécessaire"
+                                    if (evidence.pixelsChanged) "Vidéo animée, mais fil non confirmé" else "Contenu identique · nouvelle observation nécessaire"
                                 )
                             }
                             tick()
