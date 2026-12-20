@@ -23,7 +23,7 @@ class ObserveRequest(BaseModel):
     image_base64: str
     width: int = Field(gt=0, le=10000)
     height: int = Field(gt=0, le=10000)
-    accessibility_controls: list[dict[str, Any]] = []
+    accessibility_controls: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def _local_ip_for(peer_ip: str) -> str:
@@ -162,7 +162,7 @@ def observe(request: ObserveRequest) -> dict[str, Any]:
         response = requests.post(
             f"{LLAMA_URL}/v1/chat/completions",
             json=payload,
-            timeout=90,
+            timeout=180,
         )
         response.raise_for_status()
         raw = response.json()["choices"][0]["message"]["content"]
