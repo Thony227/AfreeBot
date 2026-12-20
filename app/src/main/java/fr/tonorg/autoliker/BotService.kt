@@ -421,11 +421,14 @@ class BotService : AccessibilityService() {
         if (BotConfig.paused) { idleTick(); return }
         // Les yeux observent chaque vidéo avant toute décision.
         ScreenVision.observe(this) { result ->
-            if (!started) return@observe
+            if (!started) {
+                result.getOrNull()?.previewBitmap?.recycle()
+                return@observe
+            }
             val snapshot = result.getOrNull()
             if (snapshot != null) {
                 Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature}: ${snapshot.describe()}")
-                overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" })
+                overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" }, snapshot.previewBitmap)
                 overlay.message("Observation terminée · ${snapshot.lines.size} lignes")
             } else {
                 Logger.log("vision", null, null, 0, "capture/OCR indisponible")
@@ -571,7 +574,10 @@ class BotService : AccessibilityService() {
         if (BotConfig.mode == BotConfig.MODE_SHORTS) {
             // Recherche de la flèche en haut à droite sur la capture actuelle.
             ScreenVision.observe(this) { result ->
-                if (!started) return@observe
+                if (!started) {
+                    result.getOrNull()?.previewBitmap?.recycle()
+                    return@observe
+                }
                 val snap = result.getOrNull()
                 val ocrRect = snap?.lines?.firstOrNull {
                     (it.value.contains("actualiser", true) || it.value.contains("refresh", true)) &&
@@ -579,11 +585,13 @@ class BotService : AccessibilityService() {
                 }?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
                 val target = ocrRect ?: findRefreshControlRect()
                 if (target == null) {
+                    snap?.previewBitmap?.recycle()
                     Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
                     overlay.message("Flèche non identifiée · attente")
                     later(Human.settle() + Human.gap()) { tick() }
                     return@observe
                 }
+                snap?.previewBitmap?.recycle()
                 press(target.exactCenterX(), target.exactCenterY(), "refresh-top-right") {
                     later(Human.settle() + Human.gap()) {
                         ScreenVision.observe(this) { after ->
@@ -595,9 +603,9 @@ class BotService : AccessibilityService() {
                                 refreshes++
                                 statRefreshes = refreshes
                                 updateNotification()
-                                overlay.vision("ACTUALISATION CONFIRMÉE", nextSnapshot?.describe()?.ifBlank { "Nouveau contenu visuel détecté" } ?: "Image modifiée")
+                                overlay.vision("ACTUALISATION CONFIRMÉE", nextSnapshot?.describe()?.ifBlank { "Nouveau contenu visuel détecté" } ?: "Image modifiée", nextSnapshot?.previewBitmap)
                             } else {
-                                overlay.vision("ACTUALISATION NON CONFIRMÉE", "L'écran semble identique · nouvelle observation nécessaire")
+                                overlay.vision("ACTUALISATION NON CONFIRMÉE", "L'écran semble identique · nouvelle observation nécessaire", nextSnapshot?.previewBitmap)
                             }
                             tick()
                         }
