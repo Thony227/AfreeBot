@@ -46,12 +46,10 @@ jobs:
       - name: Upload ONNX model and Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: gpa-gui-detector-android-package
+          name: omniparser-v2-detector-android-package
           path: |
             build/gui-model/omniparser-icon-detect-v3.onnx
             build/gui-model/model-metadata.json
-            build/gui-model/reference-detections.json
-            build/gui-model/reference-example/**
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
