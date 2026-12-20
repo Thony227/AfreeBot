@@ -137,7 +137,7 @@ internal fun AccessibilityService.captureVisibleControls(): List<VisibleControl>
             controls.add(
                 VisibleControl(
                     label = label,
-                    bounds = Rect(bounds),
+                    bounds = FrameBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
                     clickable = true,
                     enabled = node.isEnabled,
                     selected = node.isSelected || (node.isCheckable && node.isChecked)
