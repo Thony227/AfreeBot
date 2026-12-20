@@ -477,8 +477,11 @@ class TouchOverlay(private val service: AccessibilityService) {
                     panel.right - 12f * density,
                     panel.bottom - 9f * density
                 )
+                val previewClip = Path().apply {
+                    addRoundRect(previewRect, 7f * density, 7f * density, Path.Direction.CW)
+                }
                 canvas.save()
-                canvas.clipRoundRect(previewRect, 7f * density, 7f * density)
+                canvas.clipPath(previewClip)
                 canvas.drawBitmap(preview, null, previewRect, previewPaint)
                 canvas.restore()
             }
