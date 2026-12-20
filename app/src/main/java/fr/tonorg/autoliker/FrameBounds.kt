@@ -9,6 +9,9 @@ data class FrameBounds(
     val right: Int,
     val bottom: Int
 ) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+
     fun containsCenterOf(other: FrameBounds): Boolean {
         val centerX = other.left + (other.right - other.left) / 2
         val centerY = other.top + (other.bottom - other.top) / 2
