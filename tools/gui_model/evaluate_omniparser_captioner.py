@@ -136,11 +136,14 @@ def main() -> None:
 
     records = []
     for index, (score, bounds) in enumerate(candidates):
-        crop = image.crop(bounds).resize((64, 64), Image.Resampling.BICUBIC)
+        # Preserve the detected region's original aspect ratio. Squashing long controls
+        # into 64x64 is a known source of incorrect Florence-2 captions.
+        crop = image.crop(bounds)
         inputs = processor(
             images=[crop],
             text=["<CAPTION>"],
             return_tensors="pt",
+            do_resize=False,
         )
         inputs = {key: value.to(DEVICE) for key, value in inputs.items()}
         if DEVICE == "cuda" and "pixel_values" in inputs:
