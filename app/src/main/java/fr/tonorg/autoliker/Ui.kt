@@ -311,6 +311,61 @@ fun AccessibilityService.findVisibleLabelRect(labels: List<String>): Rect? {
 }
 
 /**
+ * Trouve un onglet par son libellé et son contrôle cliquable actuel.
+ * Les coordonnées viennent exclusivement de la hiérarchie visible à cet instant.
+ */
+fun AccessibilityService.findClickableLabelRect(labels: List<String>): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val candidates = ArrayList<Rect>()
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val label = textOf(node)
+            if (label.isEmpty() || labels.none { label.contains(it.lowercase()) }) return@walk
+            val bounds = clickableBounds(node) ?: return@walk
+            if (bounds.width() < 24 || bounds.height() < 20) return@walk
+            candidates.add(bounds)
+        }
+        val unique = candidates.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.minByOrNull { it.width().toLong() * it.height() }
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Détecte les vignettes vidéo parmi les grands contrôles cliquables visibles.
+ * Aucune position de grille ou coordonnée d'écran n'est mémorisée.
+ */
+fun AccessibilityService.findVideoCardRects(): List<Rect> {
+    val root = rootInActiveWindow ?: return emptyList()
+    try {
+        val (sw, sh) = screenSize()
+        val candidates = ArrayList<Rect>()
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable) return@walk
+            val bounds = rect(node)
+            if (bounds.isEmpty || bounds.centerY() !in (sh * 0.12f).toInt()..(sh * 0.88f).toInt()) return@walk
+            if (bounds.width() < sw * 0.25f || bounds.height() < sh * 0.12f) return@walk
+            val ratio = bounds.width().toFloat() / bounds.height().coerceAtLeast(1)
+            if (ratio !in 0.45f..2.4f) return@walk
+            candidates.add(Rect(bounds))
+        }
+        // Les wrappers parents sont souvent plus grands que la vignette : on conserve les
+        // rectangles minimaux qui ne sont pas contenus dans un autre candidat plus petit.
+        val unique = candidates.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.filter { candidate ->
+            unique.none { other ->
+                other != candidate && other.contains(candidate) &&
+                    other.width().toLong() * other.height() < candidate.width().toLong() * candidate.height()
+            }
+        }.sortedWith(compareBy<Rect> { it.top }.thenBy { it.left })
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
  * Cherche le bouton like : d'abord par viewId, puis par libellés filtrés par une taille de nœud
  * plausible. Renvoie son rectangle, ou `null` s'il est introuvable ou si la vidéo est déjà likée
  * (voir [findLikeTarget] pour distinguer les deux cas).
