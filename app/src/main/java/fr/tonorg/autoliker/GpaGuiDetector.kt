@@ -10,7 +10,6 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.OrtSession.SessionOptions
-import ai.onnxruntime.OrtSession.SessionOptions.GraphOptimizationLevel
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,7 +66,7 @@ internal class GpaGuiDetector private constructor(
         val options = SessionOptions().apply {
             setIntraOpNumThreads(4)
             setInterOpNumThreads(1)
-            setOptimizationLevel(GraphOptimizationLevel.ALL_OPT)
+            setOptimizationLevel(SessionOptions.OptLevel.ALL_OPT)
         }
         session = environment.createSession(modelFile.absolutePath, options)
         options.close()
