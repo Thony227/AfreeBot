@@ -70,7 +70,7 @@ internal object VisualAgent {
                             "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", matchedControl.bounds)
                     heart.filled == false ->
                         AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
-                            "Cœur en contour associé à un contrôle cliquable de l'écran courant.", Rect(matchedControl.bounds))
+                            "Cœur en contour associé à un contrôle cliquable de l'écran courant.", matchedControl.bounds)
                     else -> AgentDecision(scene, AgentIntent.ABSTAIN, 0.35f,
                         "Cœur détecté, mais son état aimé/non aimé est ambigu.")
                 }
