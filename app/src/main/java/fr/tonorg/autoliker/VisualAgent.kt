@@ -20,8 +20,10 @@ data class AgentDecision(
     val intent: AgentIntent,
     val confidence: Float,
     val reason: String,
-    /** A current-frame control, never a remembered screen coordinate. */
-    val target: FrameBounds? = null
+    /** A current-frame accessibility control, never a remembered screen coordinate. */
+    val target: FrameBounds? = null,
+    /** Visual icon bounds in the screenshot frame; used as the tap anchor after live validation. */
+    val anchor: FrameBounds? = null
 )
 
 /**
@@ -56,7 +58,8 @@ internal object VisualAgent {
             val matchedControl = controls
                 .asSequence()
                 .filter { it.clickable && it.enabled }
-                .filter { it.bounds.containsCenterOf(heart.bounds) || heart.bounds.containsCenterOf(it.bounds) }
+                .filter { it.bounds.containsCenterOf(heart.bounds) }
+                .filter { it.bounds.width <= maxOf(heart.bounds.width * 6, 120) && it.bounds.height <= maxOf(heart.bounds.height * 6, 120) }
                 .minByOrNull { it.bounds.width.toLong() * it.bounds.height.toLong() }
 
             if (matchedControl != null && scene != SceneKind.UNKNOWN) {
@@ -67,10 +70,10 @@ internal object VisualAgent {
                 return when {
                     heart.filled == true || matchedControl.selected ->
                         AgentDecision(scene, AgentIntent.SKIP_ALREADY_LIKED, heart.confidence,
-                            "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", matchedControl.bounds)
+                            "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", matchedControl.bounds, heart.bounds)
                     heart.filled == false ->
                         AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
-                            "Cœur en contour associé à un contrôle cliquable de l'écran courant.", matchedControl.bounds)
+                            "Cœur en contour associé à un contrôle cliquable de l'écran courant.", matchedControl.bounds, heart.bounds)
                     else -> AgentDecision(scene, AgentIntent.ABSTAIN, 0.35f,
                         "Cœur détecté, mais son état aimé/non aimé est ambigu.")
                 }
