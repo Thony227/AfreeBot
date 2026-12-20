@@ -96,6 +96,7 @@ class BotService : AccessibilityService() {
     private var events = 0
 
     private var lastSignature = 0
+    private var lastVisualSignature = 0L
     private var sameScreenCount = 0
 
     // ---------------------------------------------------------------------------------------
@@ -117,6 +118,7 @@ class BotService : AccessibilityService() {
         offHours = false
         sameScreenCount = 0
         lastSignature = 0
+        lastVisualSignature = 0L
         refreshes = 0
         stuckRefreshes = 0
         instance = this
@@ -145,6 +147,7 @@ class BotService : AccessibilityService() {
         pauseUntil = 0L
         sameScreenCount = 0
         lastSignature = 0
+        lastVisualSignature = 0L
         needTab = true
         inPlayer = false
         overlay.show()
@@ -358,7 +361,7 @@ class BotService : AccessibilityService() {
         }
         // Mode Vidéos : on ouvre d'abord une vignette, puis on regarde dans le lecteur.
         if (BotConfig.mode == BotConfig.MODE_VIDEOS && !inPlayer) {
-            if (checkStuck()) return
+            if (checkStuck(snapshot)) return
             openCard()
             return
         }
@@ -525,11 +528,15 @@ class BotService : AccessibilityService() {
      * (les glissements n'ont rien changé), on tente une récupération. Inactif en mode simulation
      * puisqu'aucun geste n'y est envoyé.
      */
-    private fun checkStuck(): Boolean {
+    private fun checkStuck(snapshot: VisionSnapshot? = null): Boolean {
         if (BotConfig.dryRun) return false
         val signature = screenSignature()
-        if (signature != 0 && signature == lastSignature) sameScreenCount++ else sameScreenCount = 0
+        val visualSignature = snapshot?.visualSignature ?: 0L
+        val sameAccessibility = signature != 0 && signature == lastSignature
+        val sameVisual = snapshot == null || (visualSignature != 0L && visualSignature == lastVisualSignature)
+        if (sameAccessibility && sameVisual) sameScreenCount++ else sameScreenCount = 0
         lastSignature = signature
+        if (snapshot != null) lastVisualSignature = visualSignature
         if (signature != 0 && signature != lastBeforeStuck) stuckRefreshes = 0
         if (sameScreenCount >= 3) {
             sameScreenCount = 0
