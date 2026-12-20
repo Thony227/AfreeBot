@@ -97,6 +97,88 @@ fun AccessibilityService.findClickableRectMatching(bounds: FrameBounds): Rect? {
     }
 }
 
+/** Résultat d'une association géométrique recalculée depuis l'arbre Android courant. */
+data class ClickableAnchorMatch(
+    val tapBounds: Rect,
+    val controlBounds: Rect,
+    val strategy: String
+)
+
+/**
+ * Associe une icône de la capture à un vrai contrôle Android cliquable.
+ *
+ * L'ancre provient de la capture du cycle courant. Les dimensions maximales sont calculées
+ * en dp et relativement à l'icône : la résolution et la densité du téléphone ne sont pas fixes.
+ * Le rectangle de contrôle est relu dans l'arbre courant ; le point d'appui reste le centre
+ * de l'icône, jamais le centre potentiellement très large de son conteneur.
+ */
+fun AccessibilityService.findClickableForAnchor(
+    anchor: FrameBounds,
+    observedControl: FrameBounds? = null
+): ClickableAnchorMatch? {
+    if (anchor.width <= 0 || anchor.height <= 0) return null
+    val root = rootInActiveWindow ?: return null
+    try {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val maxWidth = maxOf(anchor.width * 6, (density * 72f).toInt())
+        val maxHeight = maxOf(anchor.height * 6, (density * 72f).toInt())
+        val cx = anchor.left + anchor.width / 2
+        val cy = anchor.top + anchor.height / 2
+        val tolerance = maxOf((density * 24f).toInt(), maxOf(anchor.width, anchor.height) * 2)
+        var best: Rect? = null
+        var bestArea = Long.MAX_VALUE
+        var bestStrategy = ""
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable || !node.isEnabled) return@walk
+            val current = rect(node)
+            if (current.isEmpty || !current.contains(cx, cy)) return@walk
+            if (current.width() > maxWidth || current.height() > maxHeight) return@walk
+
+            var strategy = "anchor-contained"
+            if (observedControl != null) {
+                val ox = (observedControl.left + observedControl.right) / 2
+                val oy = (observedControl.top + observedControl.bottom) / 2
+                val dx = current.centerX() - ox
+                val dy = current.centerY() - oy
+                val distance = kotlin.math.sqrt((dx.toDouble() * dx + dy.toDouble() * dy))
+                val intersectionWidth = (minOf(current.right, observedControl.right) -
+                    maxOf(current.left, observedControl.left)).coerceAtLeast(0)
+                val intersectionHeight = (minOf(current.bottom, observedControl.bottom) -
+                    maxOf(current.top, observedControl.top)).coerceAtLeast(0)
+                val intersection = intersectionWidth.toLong() * intersectionHeight
+                val observedArea = (observedControl.width.toLong() * observedControl.height).coerceAtLeast(1L)
+                val currentArea = current.width().toLong() * current.height()
+                val overlap = intersection.toFloat() / minOf(observedArea, currentArea).coerceAtLeast(1L)
+                if (current.left == observedControl.left && current.top == observedControl.top &&
+                    current.right == observedControl.right && current.bottom == observedControl.bottom) {
+                    strategy = "exact"
+                } else if (overlap >= 0.25f) {
+                    strategy = "overlap"
+                } else if (distance <= tolerance) {
+                    strategy = "density-tolerance"
+                } else {
+                    return@walk
+                }
+            }
+
+            val area = current.width().toLong() * current.height()
+            if (area < bestArea) {
+                bestArea = area
+                best = Rect(current)
+                bestStrategy = strategy
+            }
+        }
+        val control = best ?: return null
+        return ClickableAnchorMatch(
+            tapBounds = Rect(anchor.left, anchor.top, anchor.right, anchor.bottom),
+            controlBounds = control,
+            strategy = bestStrategy
+        )
+    } finally {
+        recycleCompat(root)
+    }
+}
+
 /** Associe un indice visuel OCR au contrôle cliquable qui le contient sur l'écran courant. */
 fun AccessibilityService.findClickableRectContaining(x: Int, y: Int): Rect? {
     val root = rootInActiveWindow ?: return null
