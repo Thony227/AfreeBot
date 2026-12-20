@@ -96,8 +96,9 @@ internal object VisualIconDetector {
             }
         }
         // Seuil conservateur : un simple cercle ou une zone texturée ne suffit pas.
-        if (best != null && bestScore >= 0.82f) {
-            output.add(VisualIconCandidate(kind, best, bestScore))
+        if (best != null && bestScore >= 0.74f) {
+            val filled = if (kind == VisualIconKind.HEART) isHeartFilled(bitmap, best) else null
+            output.add(VisualIconCandidate(kind, best, bestScore, filled))
         }
     }
 
