@@ -12,6 +12,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -29,7 +30,9 @@ data class VisionSnapshot(
     val textSignature: Long,
     val iconCandidates: List<VisualIconCandidate>,
     val previewBitmap: Bitmap,
-    val uiRegions: List<DetectedUiRegion> = emptyList()
+    val uiRegions: List<DetectedUiRegion> = emptyList(),
+    /** Full current-frame JPEG for optional PC-side visual analysis; never persisted. */
+    val screenshotJpeg: ByteArray = ByteArray(0)
 ) {
     fun containsAny(vararg terms: String): Boolean =
         lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
@@ -180,9 +183,14 @@ object ScreenVision {
             .joinToString("|")
             .hashCode()
             .toLong()
+        val screenshotJpeg = ByteArrayOutputStream().use { output ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output)
+            output.toByteArray()
+        }
         return VisionSnapshot(
             bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
-            visualSignature(bitmap), textSignature, iconCandidates, preview, uiRegions
+            visualSignature(bitmap), textSignature, iconCandidates, preview, uiRegions,
+            screenshotJpeg
         )
     }
 }
