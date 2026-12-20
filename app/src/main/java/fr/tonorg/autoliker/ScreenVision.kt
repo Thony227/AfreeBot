@@ -1,0 +1,96 @@
+package fr.tonorg.autoliker
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.hardware.HardwareBuffer
+import android.os.Build
+import android.view.Display
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+
+/**
+ * Capture et OCR de l'écran courant. Les rectangles sont exprimés dans le repère
+ * de la capture courante : ils ne sont jamais conservés comme coordonnées d'action.
+ */
+data class VisionLine(val value: String, val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+data class VisionSnapshot(
+    val width: Int,
+    val height: Int,
+    val lines: List<VisionLine>,
+    val capturedAt: Long
+) {
+    fun containsAny(vararg terms: String): Boolean =
+        lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
+
+    fun describe(): String = lines.joinToString(" | ") { it.value }.take(700)
+}
+
+object ScreenVision {
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+    /**
+     * Capture via AccessibilityService.takeScreenshot (Android 11+), puis reconnaissance ML Kit.
+     * Le callback revient sur le thread principal.
+     */
+    fun observe(service: AccessibilityService, callback: (Result<VisionSnapshot>) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            callback(Result.failure(UnsupportedOperationException("Capture d'écran accessible à partir d'Android 11")))
+            return
+        }
+        service.takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            { command -> service.mainExecutor.execute(command) },
+            object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    val bitmap = try {
+                        val buffer: HardwareBuffer = result.hardwareBuffer
+                        try {
+                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                ?.copy(Bitmap.Config.ARGB_8888, false)
+                        } finally {
+                            buffer.close()
+                        }
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (bitmap == null) {
+                        callback(Result.failure(IllegalStateException("Capture écran indisponible")))
+                        return
+                    }
+                    recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                        .addOnSuccessListener { text ->
+                            callback(Result.success(toSnapshot(bitmap, text)))
+                            bitmap.recycle()
+                        }
+                        .addOnFailureListener { error ->
+                            bitmap.recycle()
+                            callback(Result.failure(error))
+                        }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    callback(Result.failure(IllegalStateException("Échec capture écran : $errorCode")))
+                }
+            }
+        )
+    }
+
+    private fun toSnapshot(bitmap: Bitmap, text: Text): VisionSnapshot {
+        val lines = text.textBlocks.flatMap { block ->
+            block.lines.mapNotNull { line ->
+                val box = line.boundingBox ?: return@mapNotNull null
+                VisionLine(
+                    line.text.trim(),
+                    box.left.coerceIn(0, bitmap.width),
+                    box.top.coerceIn(0, bitmap.height),
+                    box.right.coerceIn(0, bitmap.width),
+                    box.bottom.coerceIn(0, bitmap.height)
+                )
+            }
+        }
+        return VisionSnapshot(bitmap.width, bitmap.height, lines, System.currentTimeMillis())
+    }
+}
