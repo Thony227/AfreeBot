@@ -80,12 +80,13 @@ internal object CompanionVisionClient {
     }
 
     private fun isPrivateLanAddress(host: String): Boolean {
-        val address = InetAddress.getByName(host)
-        if (address !is java.net.Inet4Address) return false
-        val bytes = address.address.map { it.toInt() and 0xff }
-        return bytes[0] == 10 ||
-            (bytes[0] == 172 && bytes[1] in 16..31) ||
-            (bytes[0] == 192 && bytes[1] == 168)
+        // Accept numeric IPv4 only: never resolve a hostname received over unauthenticated UDP.
+        if (!host.matches(Regex("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"))) return false
+        val octets = host.split(".").map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return octets[0] == 10 ||
+            (octets[0] == 172 && octets[1] in 16..31) ||
+            (octets[0] == 192 && octets[1] == 168)
     }
 
     private fun postObservation(
