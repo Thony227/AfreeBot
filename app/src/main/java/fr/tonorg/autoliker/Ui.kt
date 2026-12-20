@@ -34,7 +34,7 @@ sealed class LikeTarget {
     /** Bouton trouvé mais la vidéo est déjà likée : ne pas toucher. */
     object AlreadyLiked : LikeTarget()
 
-    /** Aucun candidat plausible : l'appelant peut se rabattre sur les coordonnées relatives. */
+    /** Aucun candidat suffisamment fiable : l'appelant doit s'abstenir de cliquer. */
     object NotFound : LikeTarget()
 }
 
