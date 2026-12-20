@@ -28,9 +28,12 @@ jobs:
       - name: Build debug
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Upload de l'APK debug
+      - name: Build release optimisé
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload de l'APK release optimisé
         uses: actions/upload-artifact@v4
         with:
-          name: autoliker-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: ermite-kyubi-optimized-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
