@@ -38,13 +38,17 @@ internal class GpaGuiDetector private constructor(
         private const val MIN_CONFIDENCE = 0.05f
 
         @Volatile private var instance: GpaGuiDetector? = null
+        @Volatile private var unavailable = false
 
         fun get(context: Context): GpaGuiDetector? {
             instance?.let { return it }
+            if (unavailable) return null
             return synchronized(this) {
-                instance ?: runCatching { GpaGuiDetector(context.applicationContext) }
-                    .getOrNull()
-                    ?.also { instance = it }
+                instance ?: if (unavailable) null else runCatching {
+                    GpaGuiDetector(context.applicationContext)
+                }.onFailure {
+                    unavailable = true
+                }.getOrNull()?.also { instance = it }
             }
         }
     }
