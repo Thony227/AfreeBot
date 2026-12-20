@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
@@ -15,8 +16,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Le runner ubuntu-latest fournit déjà un SDK Android ; on accepte seulement les licences
-      # pour que Gradle puisse télécharger la plateforme 35 si elle manque.
+      # Le runner ubuntu-latest fournit déjà un SDK Android.
       - name: Accepter les licences du SDK Android
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
@@ -30,6 +30,13 @@ jobs:
 
       - name: Build release optimisé
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload de l'APK debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: ermite-kyubi-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
       - name: Upload de l'APK release optimisé
         uses: actions/upload-artifact@v4
