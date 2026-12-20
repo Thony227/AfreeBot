@@ -50,6 +50,51 @@ fun rect(node: AccessibilityNodeInfo): Rect {
     return r
 }
 
+/**
+ * Retourne les limites du contrôle réellement cliquable : le nœud lui-même ou l'un de ses
+ * parents proches. Un simple libellé OCR/accessibilité n'est jamais utilisé comme point d'appui.
+ */
+private fun clickableBounds(node: AccessibilityNodeInfo): Rect? {
+    var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
+    try {
+        repeat(5) {
+            val candidate = current ?: return null
+            if (candidate.isVisibleToUser && candidate.isClickable) {
+                val bounds = rect(candidate)
+                if (!bounds.isEmpty) return Rect(bounds)
+            }
+            val parent = candidate.parent
+            recycleCompat(candidate)
+            current = parent
+        }
+        return null
+    } finally {
+        recycleCompat(current)
+    }
+}
+
+/** Associe un indice visuel OCR au contrôle cliquable qui le contient sur l'écran courant. */
+fun AccessibilityService.findClickableRectContaining(x: Int, y: Int): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        var best: Rect? = null
+        var bestArea = Long.MAX_VALUE
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable) return@walk
+            val bounds = rect(node)
+            if (!bounds.contains(x, y)) return@walk
+            val area = bounds.width().toLong() * bounds.height().toLong()
+            if (area in 1 until bestArea) {
+                bestArea = area
+                best = Rect(bounds)
+            }
+        }
+        return best
+    } finally {
+        recycleCompat(root)
+    }
+}
+
 /** Libère un nœud sur les anciennes versions d'Android (no-op depuis l'API 33). */
 @Suppress("DEPRECATION")
 internal fun recycleCompat(node: AccessibilityNodeInfo?) {
@@ -209,7 +254,7 @@ fun AccessibilityService.findRefreshControlRect(): Rect? {
             if (r.isEmpty || r.centerX() < sw * 0.68f || r.centerY() > sh * 0.28f) return@walk
             val label = textOf(node)
             if (listOf("actualiser", "rafraîchir", "refresh", "reload").any { label.contains(it) }) {
-                labelled.add(Rect(r))
+                clickableBounds(node)?.let { labelled.add(it) }
                 return@walk
             }
             val ratio = r.width().toFloat() / r.height().coerceAtLeast(1)
@@ -275,15 +320,17 @@ fun AccessibilityService.findLikeRect(): Rect? = (findLikeTarget() as? LikeTarge
 fun AccessibilityService.findLikeTarget(): LikeTarget {
     val root = rootInActiveWindow ?: return LikeTarget.NotFound
     try {
-        // 1) viewId candidats, dans l'ordre.
+        // 1) viewId candidats : on exige un contrôle cliquable et des dimensions plausibles.
         for (id in Targets.LIKE_VIEW_IDS) {
             val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
             var result: LikeTarget? = null
             for (n in nodes) {
                 if (result == null && n.isVisibleToUser) {
-                    val r = rect(n)
-                    if (r.width() > 0 && r.height() > 0) {
-                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked else LikeTarget.Found(r, "id:$id")
+                    val r = clickableBounds(n)
+                    if (r != null && r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
+                        r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) {
+                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked
+                        else LikeTarget.Found(r, "id:$id")
                     }
                 }
                 recycleCompat(n)
@@ -291,26 +338,24 @@ fun AccessibilityService.findLikeTarget(): LikeTarget {
             if (result != null) return result
         }
 
-        // 2) libellés, filtrés par taille plausible ; on retient le candidat le plus proche du repli.
+        // 2) Libellés : ils servent à identifier le contrôle, jamais à fournir eux-mêmes le point
+        // d'appui. Le contrôle cliquable parent doit être présent dans la hiérarchie actuelle.
         val (sw, sh) = screenSize()
-        val fx = sw * Targets.FALLBACK_X_FRACTION
-        val fy = sh * Targets.FALLBACK_Y_FRACTION
         var best: LikeTarget? = null
-        var bestDist = Double.MAX_VALUE
+        var bestArea = Long.MAX_VALUE
         walk(root, 0, IntArray(1)) { n ->
             if (!n.isVisibleToUser) return@walk
             val text = textOf(n)
             if (text.isEmpty() || Targets.LIKE_LABELS.none { text.contains(it) }) return@walk
-            val r = rect(n)
-            val okSize = r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
-                r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX
-            if (!okSize) return@walk
-            val dx = r.exactCenterX() - fx
-            val dy = r.exactCenterY() - fy
-            val dist = dx * dx + dy * dy
-            if (dist < bestDist) {
-                bestDist = dist
-                best = if (looksLiked(n, text)) LikeTarget.AlreadyLiked else LikeTarget.Found(Rect(r), "label:$text")
+            val r = clickableBounds(n) ?: return@walk
+            if (r.width() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX ||
+                r.height() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) return@walk
+            if (r.centerX() < sw * 0.55f || r.centerY() !in (sh * 0.10f).toInt()..(sh * 0.92f).toInt()) return@walk
+            val area = r.width().toLong() * r.height().toLong()
+            if (area < bestArea) {
+                bestArea = area
+                best = if (looksLiked(n, text)) LikeTarget.AlreadyLiked
+                else LikeTarget.Found(Rect(r), "label:$text")
             }
         }
         return best ?: LikeTarget.NotFound
