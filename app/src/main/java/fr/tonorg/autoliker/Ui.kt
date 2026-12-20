@@ -192,6 +192,34 @@ private fun AccessibilityService.dispatchSegments(segments: List<Segment>, done:
 }
 
 /**
+ * Repère le contrôle d'actualisation dans la zone supérieure droite de l'écran actuel.
+ * Aucun point d'appui mémorisé : le rectangle vient de l'arbre d'accessibilité courant.
+ */
+fun AccessibilityService.findRefreshControlRect(): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val (sw, sh) = screenSize()
+        var labelled: Rect? = null
+        var icon: Rect? = null
+        var best = Double.MAX_VALUE
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val r = rect(node)
+            if (r.isEmpty || r.centerX() < sw * 0.68f || r.centerY() > sh * 0.28f) return@walk
+            val label = textOf(node)
+            if (listOf("actualiser", "rafraîchir", "refresh", "reload").any { label.contains(it) }) {
+                labelled = Rect(r); return@walk
+            }
+            if (!node.isClickable || r.width() > sw * 0.18f || r.height() > sh * 0.12f) return@walk
+            val score = r.width().toDouble() * r.height().toDouble() +
+                (sw - r.centerX()).toDouble().let { it * it * 0.08 }
+            if (score < best) { best = score; icon = Rect(r) }
+        }
+        return labelled ?: icon
+    } finally { recycleCompat(root) }
+}
+
+/**
  * Recherche un contrôle visible à partir de son texte ou de sa description d'accessibilité.
  * Le rectangle retourné est celui fourni par Android pour l'écran courant : aucune coordonnée
  * mesurée sur un autre téléphone n'est réutilisée.
