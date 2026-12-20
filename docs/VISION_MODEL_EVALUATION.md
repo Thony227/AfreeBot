@@ -31,7 +31,7 @@ OmniParser combine un détecteur de régions interactives et un modèle de descr
 
 ## Pipeline d'évaluation ajouté
 
-Le workflow `.github/workflows/export-gui-model.yml` télécharge le checkpoint GPA, vérifie son SHA-256, exporte le modèle complet en ONNX FP32 et valide le graphe avec ONNX Checker. Une passe CPU ONNX Runtime est également ajoutée au dernier script d'export. L'artefact obtenu précédemment n'est pas intégré à l'APK.
+Le workflow `.github/workflows/export-gui-model.yml` télécharge le checkpoint GPA, vérifie son SHA-256, exporte le modèle complet en ONNX FP32, valide le graphe avec ONNX Checker et exécute une passe CPU ONNX Runtime. Il construit aussi une variante APK qui embarque ce modèle. L'application charge le modèle localement et ajoute les régions détectées à la capture courante ; la miniature des yeux montre l'écran entier avec les rectangles détectés.
 
 ## Critères avant intégration Android
 
@@ -41,6 +41,14 @@ Le workflow `.github/workflows/export-gui-model.yml` télécharge le checkpoint 
 4. Vérifier la parité PyTorch/ONNX.
 5. N'autoriser une action que si l'élément est identifié sur la frame courante, son rôle est suffisamment certain et l'état après action est confirmé.
 6. En cas de doute, s'abstenir.
+
+## Intégration Android en cours
+
+- Runtime : ONNX Runtime Android 1.32.0.
+- Modèle complet FP32 chargé depuis les assets, puis copié dans le stockage privé de l'application.
+- Prétraitement letterbox 1280 × 1280 et sortie [1, 1000, 6] vérifiés par les métadonnées d'export.
+- Les régions génériques sont affichées sur la miniature ; elles ne sont pas utilisées seules pour déclencher un Like ou une actualisation.
+- La compatibilité, la latence et la mémoire sur le Samsung A21s doivent encore être mesurées sur le vrai appareil.
 
 ## Décision actuelle
 
