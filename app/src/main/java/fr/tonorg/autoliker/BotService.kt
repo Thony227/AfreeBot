@@ -594,7 +594,7 @@ class BotService : AccessibilityService() {
                     Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
                         "cœur contour reconnu, mais aucun contrôle cliquable fiable sous l'icône")
                 }
-                null -> Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                null -> Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
                     "cœur reconnu, état rempli/contour incertain : aucune bascule")
             }
         }
