@@ -654,7 +654,7 @@ class BotService : AccessibilityService() {
                 }
                 val accessibilityTarget = ocrTarget ?: findRefreshControlRect()
                 val visualRefresh = snap?.iconCandidates
-                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.82f }
+                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.74f }
                     ?.singleOrNull()
                     ?.let { clickableForVisualIcon(it) }
                 if (visualRefresh != null && accessibilityTarget == null) {
