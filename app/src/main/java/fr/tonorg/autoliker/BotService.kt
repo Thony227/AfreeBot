@@ -466,6 +466,7 @@ class BotService : AccessibilityService() {
 
     private fun actAfterObservation(snapshot: VisionSnapshot?) {
         if (BotConfig.paused) { idleTick(); return }
+        var visualDecision: AgentDecision? = null
         if (snapshot != null) {
             val currentControls = captureVisibleControls()
             // PC companion receives this exact full frame asynchronously for diagnostics only.
@@ -489,6 +490,7 @@ class BotService : AccessibilityService() {
                 }
             }
             val decision = VisualAgent.decide(snapshot, currentControls)
+            visualDecision = decision
             Logger.log(
                 "agent-decision", null, null, 0,
                 "scene=${decision.scene} intent=${decision.intent} confiance=${"%.2f".format(decision.confidence)} " +
@@ -517,9 +519,25 @@ class BotService : AccessibilityService() {
             return
         }
         val accessibilityTarget = findLikeTarget()
-        val visualTarget = if (accessibilityTarget is LikeTarget.NotFound && snapshot != null) {
-            findVisualLikeTarget(snapshot)
+        val agentTarget = if (accessibilityTarget is LikeTarget.NotFound) {
+            when (visualDecision?.intent) {
+                AgentIntent.SKIP_ALREADY_LIKED -> LikeTarget.AlreadyLiked
+                AgentIntent.LIKE -> visualDecision?.target?.let { bounds ->
+                    // Revalidate the exact control from the agent's current-frame observation.
+                    // This bridges the agent/executor gap without tapping a guessed heart center.
+                    findClickableRectMatching(bounds)?.let { LikeTarget.Found(it, "visual-agent-current-control") }
+                        ?: run {
+                            Logger.log("vision-agent", bounds.toRect().exactCenterX(), bounds.toRect().exactCenterY(), 0,
+                                "LIKE proposé, mais le contrôle observé n'est plus présent/cliquable à l'exécution")
+                            null
+                        }
+                }
+                else -> null
+            }
         } else null
+        val visualTarget = if (accessibilityTarget is LikeTarget.NotFound && agentTarget == null && snapshot != null) {
+            findVisualLikeTarget(snapshot)
+        } else agentTarget
         val target = visualTarget ?: accessibilityTarget
         when (target) {
             is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
