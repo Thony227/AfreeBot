@@ -646,19 +646,18 @@ class BotService : AccessibilityService() {
                         ScreenVision.observe(this) { after ->
                             val nextSnapshot = after.getOrNull()
                             val afterAccessibilitySignature = screenSignature()
-                            val textChanged = snap != null && nextSnapshot != null &&
-                                snap.textSignature != 0L &&
-                                nextSnapshot.textSignature != 0L &&
-                                nextSnapshot.textSignature != snap.textSignature
-                            val accessibilityChanged = beforeAccessibilitySignature != 0 &&
-                                afterAccessibilitySignature != 0 &&
-                                beforeAccessibilitySignature != afterAccessibilitySignature
-                            val pixelsChanged = snap != null && nextSnapshot != null &&
-                                nextSnapshot.visualSignature != snap.visualSignature
-                            val changed = textChanged || accessibilityChanged
+                            val evidence = RefreshEvidence.compare(
+                                beforeText = snap?.textSignature ?: 0L,
+                                afterText = nextSnapshot?.textSignature ?: 0L,
+                                beforeAccessibility = beforeAccessibilitySignature,
+                                afterAccessibility = afterAccessibilitySignature,
+                                beforePixels = snap?.visualSignature ?: 0L,
+                                afterPixels = nextSnapshot?.visualSignature ?: 0L
+                            )
+                            val changed = evidence.confirmed
                             Logger.log(
                                 "refresh-verify", null, null, 0,
-                                "confirmé=$changed texte=$textChanged accessibilité=$accessibilityChanged pixels=$pixelsChanged"
+                                "confirmé=$changed texte=${evidence.textChanged} accessibilité=${evidence.accessibilityChanged} pixels=${evidence.pixelsChanged}"
                             )
                             if (changed) {
                                 refreshes++
