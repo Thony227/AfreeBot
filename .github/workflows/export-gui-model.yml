@@ -41,15 +41,14 @@ jobs:
         run: |
           mkdir -p app/src/main/assets/models
           cp build/gui-model/omniparser-icon-detect-v3.onnx app/src/main/assets/models/omniparser-icon-detect-v3.onnx
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease -PmodelOnlyArm64=true --stacktrace
 
       - name: Upload ONNX model and Android APKs
         uses: actions/upload-artifact@v4
         with:
           name: omniparser-v2-detector-android-package
           path: |
-            build/gui-model/omniparser-icon-detect-v3.onnx
             build/gui-model/model-metadata.json
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/*arm64-v8a*.apk
           if-no-files-found: error
           retention-days: 14
