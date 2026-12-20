@@ -74,21 +74,10 @@ object Targets {
         "aimé",
     )
 
-    /**
-     * Position de repli du bouton like dans l'onglet SHORTS, en fraction de l'écran (0.0 à 1.0).
-     * Mesuré sur une capture 1080x2400 : cœur centré en (977, 1023).
-     */
-    const val FALLBACK_X_FRACTION = 0.905
-    const val FALLBACK_Y_FRACTION = 0.426
-
     /** Barre d'onglets Shorts / Vidéos / Chaînes (capture 1080x2400 : y = 2050). */
     const val TAB_Y_FRACTION = 0.854
     const val TAB_SHORTS_X_FRACTION = 0.167
     const val TAB_VIDEOS_X_FRACTION = 0.5
-
-    /** Bouton d'actualisation en haut à droite des Shorts (capture : centre en (971, 210)). */
-    const val SHORTS_REFRESH_X_FRACTION = 0.90
-    const val SHORTS_REFRESH_Y_FRACTION = 0.088
 
     /**
      * Onglet VIDÉOS : positions (fraction de la hauteur) du centre des vignettes à ouvrir ;
@@ -96,13 +85,6 @@ object Targets {
      */
     val VIDEO_CARD_Y_FRACTIONS: DoubleArray = doubleArrayOf(0.18, 0.51)
     const val VIDEO_CARD_X_FRACTION = 0.5
-
-    /**
-     * Onglet VIDÉOS, une fois la vidéo ouverte : repli du bouton like.
-     * NON VÉRIFIÉ (aucune capture du lecteur) : à ajuster avec la procédure ci-dessus.
-     */
-    const val VIDEO_LIKE_X_FRACTION = 0.905
-    const val VIDEO_LIKE_Y_FRACTION = 0.60
 
     /** Taille plausible (en pixels, largeur ET hauteur) d'un nœud candidat au bouton like. */
     const val MIN_NODE_PX = 40
