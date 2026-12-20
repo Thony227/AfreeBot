@@ -24,6 +24,7 @@ data class VisionSnapshot(
     val lines: List<VisionLine>,
     val capturedAt: Long,
     val visualSignature: Long,
+    val textSignature: Long,
     val iconCandidates: List<VisualIconCandidate>,
     val previewBitmap: Bitmap
 ) {
@@ -144,9 +145,18 @@ object ScreenVision {
         val previewHeight = (96f * cropHeight / cropWidth).toInt().coerceAtLeast(96)
         val preview = Bitmap.createScaledBitmap(crop, 96, previewHeight, true)
         crop.recycle()
+        // Signature du texte reconnu : plus fiable qu'une simple différence de pixels vidéo
+        // pour confirmer qu'un changement de fil a réellement eu lieu après actualisation.
+        val textSignature = lines
+            .map { it.value.lowercase().replace(Regex("\\s+"), " ").trim() }
+            .filter { it.length >= 3 && !it.matches(Regex("[0-9\\s:.,]+")) }
+            .sorted()
+            .joinToString("|")
+            .hashCode()
+            .toLong()
         return VisionSnapshot(
             bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
-            visualSignature(bitmap), iconCandidates, preview
+            visualSignature(bitmap), textSignature, iconCandidates, preview
         )
     }
 }
