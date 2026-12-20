@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import socket
 import threading
@@ -94,6 +95,8 @@ def _validate_observation(value: dict[str, Any]) -> dict[str, Any]:
         try:
             coords = [int(max(0, min(1000, round(float(v))))) for v in bbox]
             confidence = float(item.get("confidence", 0))
+            if not math.isfinite(confidence):
+                continue
         except (TypeError, ValueError):
             continue
         if role not in allowed_roles or state not in allowed_states or len(coords) != 4:
@@ -110,7 +113,7 @@ def _validate_observation(value: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "scene": scene,
-        "feed_end": bool(value.get("feed_end", scene == "end_of_feed")),
+        "feed_end": value.get("feed_end") is True or scene == "end_of_feed",
         "elements": elements,
         "model_note": str(value.get("model_note", ""))[:400],
     }
