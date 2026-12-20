@@ -37,12 +37,20 @@ data class AgentDecision(
 internal object VisualAgent {
     fun decide(snapshot: VisionSnapshot, controls: List<VisibleControl>): AgentDecision {
         val scene = classifyScene(snapshot.lines.map { it.value })
+        return decide(scene, snapshot.iconCandidates, controls)
+    }
+
+    internal fun decide(
+        scene: SceneKind,
+        iconCandidates: List<VisualIconCandidate>,
+        controls: List<VisibleControl>
+    ): AgentDecision {
         if (scene == SceneKind.END_OF_FEED) {
             return AgentDecision(SceneKind.END_OF_FEED, AgentIntent.REFRESH_FEED, 0.92f,
                 "Message de fin de fil reconnu par le texte de l'image.")
         }
 
-        val heart = snapshot.iconCandidates
+        val heart = iconCandidates
             .filter { it.kind == VisualIconKind.HEART }
             .maxByOrNull { it.confidence }
 
@@ -53,13 +61,19 @@ internal object VisualAgent {
                 .filter { containsCenter(it.bounds, heart.bounds) || containsCenter(heart.bounds, it.bounds) }
                 .minByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
 
-            if (matchedControl != null) {
-                return when (heart.filled) {
-                    false -> AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
-                        "Cœur en contour associé à un contrôle cliquable de l'écran courant.", Rect(matchedControl.bounds))
-                    true -> AgentDecision(scene, AgentIntent.SKIP_ALREADY_LIKED, heart.confidence,
-                        "Cœur rempli : contenu déjà aimé.", Rect(matchedControl.bounds))
-                    null -> AgentDecision(scene, AgentIntent.ABSTAIN, 0.35f,
+            if (matchedControl != null && scene != SceneKind.UNKNOWN) {
+                if (matchedControl.selected && heart.filled == false) {
+                    return AgentDecision(scene, AgentIntent.ABSTAIN, 0.0f,
+                        "Contradiction entre l'état sélectionné du contrôle et le cœur en contour.")
+                }
+                return when {
+                    heart.filled == true || matchedControl.selected ->
+                        AgentDecision(scene, AgentIntent.SKIP_ALREADY_LIKED, heart.confidence,
+                            "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", Rect(matchedControl.bounds))
+                    heart.filled == false ->
+                        AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
+                            "Cœur en contour associé à un contrôle cliquable de l'écran courant.", Rect(matchedControl.bounds))
+                    else -> AgentDecision(scene, AgentIntent.ABSTAIN, 0.35f,
                         "Cœur détecté, mais son état aimé/non aimé est ambigu.")
                 }
             }
