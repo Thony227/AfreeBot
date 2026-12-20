@@ -120,6 +120,35 @@ internal fun <T> AccessibilityService.withRoot(block: (AccessibilityNodeInfo) ->
 }
 
 /**
+ * Copie les contrôles visibles de l'arbre courant pour l'agent visuel.
+ * Les Rect sont des observations éphémères : aucun état ni emplacement n'est mémorisé.
+ */
+internal fun AccessibilityService.captureVisibleControls(): List<VisibleControl> =
+    withRoot { root ->
+        val controls = ArrayList<VisibleControl>()
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable || !node.isEnabled) return@walk
+            val bounds = rect(node)
+            if (bounds.isEmpty) return@walk
+            val label = node.contentDescription?.toString()
+                ?.takeIf { it.isNotBlank() }
+                ?: node.text?.toString()?.takeIf { it.isNotBlank() }
+                ?: node.viewIdResourceName.orEmpty()
+            controls.add(
+                VisibleControl(
+                    label = label,
+                    bounds = Rect(bounds),
+                    clickable = true,
+                    enabled = node.isEnabled,
+                    selected = node.isSelected || (node.isCheckable && node.isChecked)
+                )
+            )
+        }
+        controls
+    } ?: emptyList()
+
+
+/**
  * Appui humain : position décalée aléatoirement, trajectoire courbe de quelques pixels et durée
  * d'appui [ms] non nulle. Passe par dispatchGesture(), jamais par performAction(ACTION_CLICK).
  *
