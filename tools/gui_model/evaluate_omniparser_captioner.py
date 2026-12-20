@@ -20,6 +20,7 @@ from ultralytics import YOLO
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "build" / "captioner-evaluation"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+CAPTIONER_REVISION = "f836618135ee39af31251b0753bd7b2648eba98e"
 
 
 def main() -> None:
@@ -68,6 +69,7 @@ def main() -> None:
             repo_id="microsoft/OmniParser-v2.0",
             filename=f"icon_caption/{filename}",
             local_dir=captioner_dir.parent,
+            revision=CAPTIONER_REVISION,
         )
     def cpu_compatible_imports(filename):
         imports = get_imports(filename)
