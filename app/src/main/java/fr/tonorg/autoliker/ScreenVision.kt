@@ -87,11 +87,17 @@ object ScreenVision {
     private fun visualSignature(bitmap: Bitmap): Long {
         var hash = -3750763034362895579L // FNV-1a 64 bits
         val columns = 24
-        val rows = 32
+        val rows = 24
+        // Zone centrale du contenu vidéo : on écarte le bandeau des yeux, les commandes du
+        // bord droit et les animations de l'overlay pour éviter les fausses confirmations.
+        val left = (bitmap.width * 0.08f).toInt()
+        val right = (bitmap.width * 0.82f).toInt()
+        val top = (bitmap.height * 0.20f).toInt()
+        val bottom = (bitmap.height * 0.82f).toInt()
         for (gy in 0 until rows) {
-            val y = ((gy + 0.5f) * bitmap.height / rows).toInt().coerceIn(0, bitmap.height - 1)
+            val y = (top + (gy + 0.5f) * (bottom - top) / rows).toInt().coerceIn(0, bitmap.height - 1)
             for (gx in 0 until columns) {
-                val x = ((gx + 0.5f) * bitmap.width / columns).toInt().coerceIn(0, bitmap.width - 1)
+                val x = (left + (gx + 0.5f) * (right - left) / columns).toInt().coerceIn(0, bitmap.width - 1)
                 val pixel = bitmap.getPixel(x, y)
                 val quantized = ((Color.red(pixel) shr 4) shl 8) or
                     ((Color.green(pixel) shr 4) shl 4) or (Color.blue(pixel) shr 4)
