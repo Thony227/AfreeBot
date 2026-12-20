@@ -1,16 +1,19 @@
 # Ermite Kyubi — cerveau visuel PC
 
-Cette partie utilise **UI-TARS 1.5 7B**, un modèle spécialisé dans la compréhension et l'interaction avec les interfaces graphiques. Il est sous licence Apache-2.0. Le modèle GGUF Q4_K_M pèse environ 4,68 GB et son projecteur visuel environ 1 GB. Il est volontairement plus grand que Florence-2 : le but est de tester un véritable agent GUI, pas de choisir le plus petit modèle. Sources : [modèle UI-TARS](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B) · [quantification GGUF et tailles](https://huggingface.co/mradermacher/UI-TARS-1.5-7B-GGUF).
+Cette partie prépare un essai de **UI-TARS 1.5 7B**, modèle spécialisé dans la compréhension et l'interaction avec les interfaces graphiques. Le modèle de base est sous licence Apache-2.0. La variante GGUF Q4_K_M pèse 4,68 GB et son projecteur visuel environ 1 GB. Il est volontairement choisi pour tester une vraie architecture GUI, pas pour minimiser le poids.
+
+**Avertissement important : ByteDance indique officiellement que les performances des modèles GGUF quantifiés ne sont pas garanties et recommande plutôt un déploiement cloud ou vLLM avec suffisamment de GPU.** Le Q4_K_M ici n'est donc qu'un candidat expérimental : aucune qualité de perception ne doit être présumée avant un test comparatif sur des captures AFree. Le dépôt UI-TARS a été archivé le 9 novembre 2026. Sources : [modèle UI-TARS](https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B) · [quantification GGUF](https://huggingface.co/mradermacher/UI-TARS-1.5-7B-GGUF) · [avertissement officiel GGUF](https://github.com/bytedance/UI-TARS/blob/main/README_v1.md).
 
 ## Prérequis
 
 - Windows 11, Python 3.11 ou plus récent.
-- 16 GB de RAM recommandés.
+- 16 GB de RAM : le modèle peut être chargé en mémoire CPU, mais les performances ne sont pas garanties.
 - Environ 6 GB libres pour le modèle et son projecteur visuel.
+- La GTX 1050 4 GB ne peut pas héberger confortablement l'ensemble du modèle et du projecteur ; le script force le calcul CPU pour éviter un faux démarrage par manque de VRAM.
 - Téléphone et PC connectés au même réseau Wi-Fi privé.
 - llama.cpp installé : `winget install llama.cpp`.
 
-Le premier démarrage télécharge environ 5,7 GB depuis Hugging Face. Le modèle tourne sur le PC ; le téléphone ne télécharge pas ces poids.
+Le premier démarrage télécharge environ 5,7 GB depuis Hugging Face. Le modèle tourne sur le PC ; le téléphone ne télécharge pas ces poids. Prévoir une inférence lente sur CPU. Si la qualité Q4 est insuffisante, on ne l'utilisera pas pour guider les actions : il faudra tester un modèle non quantifié via une machine GPU adaptée.
 
 ## Démarrage
 
