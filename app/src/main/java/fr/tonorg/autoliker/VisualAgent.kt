@@ -59,7 +59,6 @@ internal object VisualAgent {
                 .asSequence()
                 .filter { it.clickable && it.enabled }
                 .filter { it.bounds.containsCenterOf(heart.bounds) }
-                .filter { it.bounds.width <= maxOf(heart.bounds.width * 6, 120) && it.bounds.height <= maxOf(heart.bounds.height * 6, 120) }
                 .minByOrNull { it.bounds.width.toLong() * it.bounds.height.toLong() }
 
             if (matchedControl != null && scene != SceneKind.UNKNOWN) {
