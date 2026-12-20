@@ -40,7 +40,7 @@ internal object VisualAgent {
         val joined = words.joinToString(" ")
         val hasShorts = words.any { it == "shorts" || it.contains("shorts") }
         val hasVideoMetadata = words.any { it.length >= 3 } &&
-            (words.any { it.matches(Regex(".*\\\d+(?:[.,]\\\d+)?\\s*[kKmM]?\\s*.*")) } ||
+            (words.any { it.matches(Regex(".*\\\\d+(?:[.,]\\\\d+)?\\\\s*[kKmM]?\\\\s*.*")) } ||
              words.any { it.contains("abonné") || it.contains("subscriber") || it.contains("vues") || it.contains("views") })
         val endMessage = listOf("plus de vidéos", "aucune vidéo", "no more videos", "you're all caught up",
             "end of feed", "reviens plus tard").any { joined.contains(it) }
