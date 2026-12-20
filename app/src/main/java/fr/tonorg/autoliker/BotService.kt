@@ -472,11 +472,11 @@ class BotService : AccessibilityService() {
             Logger.log(
                 "agent-decision", null, null, 0,
                 "scene=${decision.scene} intent=${decision.intent} confiance=${"%.2f".format(decision.confidence)} " +
-                    "controls=${currentControls.size} reason=${decision.reason}"
+                    "controls=${currentControls.size} regions=${snapshot.uiRegions.size} reason=${decision.reason}"
             )
             overlay.vision(
                 "AGENT · ${decision.scene}",
-                "${decision.intent} · ${(decision.confidence * 100).toInt()}% · ${decision.reason}",
+                "${decision.intent} · ${(decision.confidence * 100).toInt()}% · régions ${snapshot.uiRegions.size} · ${decision.reason}",
                 snapshot.previewBitmap
             )
         }
