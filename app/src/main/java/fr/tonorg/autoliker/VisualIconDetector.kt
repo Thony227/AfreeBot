@@ -15,7 +15,9 @@ enum class VisualIconKind { HEART, REFRESH }
 data class VisualIconCandidate(
     val kind: VisualIconKind,
     val bounds: Rect,
-    val confidence: Float
+    val confidence: Float,
+    /** Pour le cœur : true = rempli, false = contour, null = état indéterminé. */
+    val filled: Boolean? = null
 )
 
 /**
@@ -27,7 +29,7 @@ data class VisualIconCandidate(
  */
 internal object VisualIconDetector {
     private const val TEMPLATE_SIZE = 32
-    private val sizes = intArrayOf(24, 30, 36, 42, 48, 54)
+    private val sizes = intArrayOf(22, 26, 30, 34, 38, 42, 46, 50)
 
     fun detect(bitmap: Bitmap): List<VisualIconCandidate> {
         if (bitmap.width < 120 || bitmap.height < 240) return emptyList()
@@ -48,17 +50,17 @@ internal object VisualIconDetector {
         // Régions de recherche relatives à l'écran : elles limitent le calcul, jamais le point d'appui.
         val roi = when (kind) {
             VisualIconKind.HEART -> Rect(
-                (bitmap.width * 0.68f).toInt(), (bitmap.height * 0.22f).toInt(),
-                (bitmap.width * 0.99f).toInt(), (bitmap.height * 0.90f).toInt()
+                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.38f).toInt(),
+                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.70f).toInt()
             )
             VisualIconKind.REFRESH -> Rect(
-                (bitmap.width * 0.66f).toInt(), (bitmap.height * 0.01f).toInt(),
-                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.30f).toInt()
+                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.01f).toInt(),
+                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.18f).toInt()
             )
         }
         var bestScore = 0f
         var best: Rect? = null
-        val stride = max(3, (bitmap.width / 180).coerceAtMost(5))
+        val stride = max(2, (bitmap.width / 240).coerceAtMost(4))
         for (size in sizes) {
             val stepX = max(2, stride)
             val stepY = max(2, stride)
@@ -70,17 +72,17 @@ internal object VisualIconDetector {
                     for ((tx, ty) in template) {
                         val px = x + tx * size / TEMPLATE_SIZE
                         val py = y + ty * size / TEMPLATE_SIZE
-                        if (hasEdgeNear(edges, bitmap.width, bitmap.height, px, py, 1)) matched++
+                        if (hasEdgeNear(edges, bitmap.width, bitmap.height, px, py, 2)) matched++
                     }
                     val recall = matched.toFloat() / template.size
-                    if (recall > bestScore && recall >= 0.72f) {
+                    if (recall >= 0.70f) {
                         // Écarte les patches vidéo très texturés : un vrai pictogramme doit
                         // correspondre au gabarit sans être noyé dans des contours parasites.
                         var localEdges = 0
                         for (py in y until y + size) for (px in x until x + size) {
                             if (edges[py * bitmap.width + px]) localEdges++
                         }
-                        val expectedEdges = template.size * size / TEMPLATE_SIZE * 1.15f
+                        val expectedEdges = template.size * size / TEMPLATE_SIZE * 1.25f
                         val precision = min(1f, expectedEdges / max(1f, localEdges.toFloat()))
                         val score = recall * precision
                         if (score > bestScore) {
@@ -96,6 +98,35 @@ internal object VisualIconDetector {
         // Seuil conservateur : un simple cercle ou une zone texturée ne suffit pas.
         if (best != null && bestScore >= 0.82f) {
             output.add(VisualIconCandidate(kind, best, bestScore))
+        }
+    }
+
+    /**
+     * Distingue le cœur contour du cœur rempli en échantillonnant son intérieur.
+     * Les points sont relatifs au pictogramme détecté, jamais à l'écran.
+     */
+    private fun isHeartFilled(bitmap: Bitmap, bounds: Rect): Boolean? {
+        if (bounds.width() < 18 || bounds.height() < 18) return null
+        val samples = listOf(
+            0.50f to 0.53f,
+            0.43f to 0.57f,
+            0.57f to 0.57f,
+            0.50f to 0.64f
+        )
+        var bright = 0
+        for ((nx, ny) in samples) {
+            val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
+            val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
+            val color = bitmap.getPixel(x, y)
+            val luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+            val saturation = max(Color.red(color), max(Color.green(color), Color.blue(color))) -
+                min(Color.red(color), min(Color.green(color), Color.blue(color)))
+            if (luminance >= 175 && saturation <= 75) bright++
+        }
+        return when {
+            bright >= 2 -> true
+            bright == 0 -> false
+            else -> null
         }
     }
 
