@@ -45,7 +45,14 @@ internal object CompanionVisionClient {
         controls: List<VisibleControl>,
         callback: (Result<PcVisionObservation>) -> Unit
     ) {
-        if (snapshot.screenshotJpeg.isEmpty() || !busy.compareAndSet(false, true)) return
+        if (snapshot.screenshotJpeg.isEmpty()) {
+            callback(Result.failure(IllegalStateException("Capture JPEG absente")))
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            callback(Result.failure(IllegalStateException("Analyse PC déjà en cours")))
+            return
+        }
         executor.execute {
             val result = runCatching {
                 val endpoint = discoverCompanion() ?: error("Compagnon PC introuvable sur le réseau local")
