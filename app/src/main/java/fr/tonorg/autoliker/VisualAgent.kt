@@ -1,0 +1,102 @@
+package fr.tonorg.autoliker
+
+import android.graphics.Rect
+
+/**
+ * Semantic, frame-local view of the UI. Bounds are copied from the current accessibility
+ * tree and must be discarded after this observation; they are never persisted as tap positions.
+ */
+data class VisibleControl(
+    val label: String,
+    val bounds: Rect,
+    val clickable: Boolean,
+    val enabled: Boolean = true,
+    val selected: Boolean = false
+)
+
+enum class SceneKind { SHORTS_FEED, VIDEO_PLAYER, END_OF_FEED, UNKNOWN }
+enum class AgentIntent { LIKE, SKIP_ALREADY_LIKED, NEXT_VIDEO, REFRESH_FEED, WAIT, ABSTAIN }
+
+data class AgentDecision(
+    val scene: SceneKind,
+    val intent: AgentIntent,
+    val confidence: Float,
+    val reason: String,
+    /** A current-frame control, never a remembered screen coordinate. */
+    val target: Rect? = null
+)
+
+/**
+ * First-stage visual agent: fuses OCR, current-frame icon perception and live accessibility
+ * semantics. It is deliberately conservative. It does not pretend that a geometric match is
+ * semantic understanding, and abstains whenever evidence conflicts or is incomplete.
+ *
+ * A learned UI detector can later implement the same observation contract without changing
+ * the decision policy or action executor.
+ */
+internal object VisualAgent {
+    fun decide(snapshot: VisionSnapshot, controls: List<VisibleControl>): AgentDecision {
+        val words = snapshot.lines.map { it.value.trim().lowercase() }.filter { it.isNotEmpty() }
+        val joined = words.joinToString(" ")
+        val hasShorts = words.any { it == "shorts" || it.contains("shorts") }
+        val hasVideoMetadata = words.any { it.length >= 3 } &&
+            (words.any { it.matches(Regex(".*\\\d+(?:[.,]\\\d+)?\\s*[kKmM]?\\s*.*")) } ||
+             words.any { it.contains("abonné") || it.contains("subscriber") || it.contains("vues") || it.contains("views") })
+        val endMessage = listOf("plus de vidéos", "aucune vidéo", "no more videos", "you're all caught up",
+            "end of feed", "reviens plus tard").any { joined.contains(it) }
+
+        if (endMessage) {
+            return AgentDecision(SceneKind.END_OF_FEED, AgentIntent.REFRESH_FEED, 0.92f,
+                "Message de fin de fil reconnu par le texte de l'image.")
+        }
+
+        val scene = when {
+            hasShorts && hasVideoMetadata -> SceneKind.SHORTS_FEED
+            hasVideoMetadata -> SceneKind.VIDEO_PLAYER
+            else -> SceneKind.UNKNOWN
+        }
+
+        val heart = snapshot.iconCandidates
+            .filter { it.kind == VisualIconKind.HEART }
+            .maxByOrNull { it.confidence }
+
+        if (heart != null) {
+            val matchedControl = controls
+                .asSequence()
+                .filter { it.clickable && it.enabled }
+                .filter { containsCenter(it.bounds, heart.bounds) || containsCenter(heart.bounds, it.bounds) }
+                .minByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
+
+            if (matchedControl != null) {
+                return when (heart.filled) {
+                    false -> AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
+                        "Cœur en contour associé à un contrôle cliquable de l'écran courant.", Rect(matchedControl.bounds))
+                    true -> AgentDecision(scene, AgentIntent.SKIP_ALREADY_LIKED, heart.confidence,
+                        "Cœur rempli : contenu déjà aimé.", Rect(matchedControl.bounds))
+                    null -> AgentDecision(scene, AgentIntent.ABSTAIN, 0.35f,
+                        "Cœur détecté, mais son état aimé/non aimé est ambigu.")
+                }
+            }
+        }
+
+        val accessibleLike = controls.firstOrNull {
+            it.clickable && it.enabled && it.label.lowercase().let { label ->
+                label == "like" || label == "j'aime" || label == "aimer"
+            }
+        }
+        if (accessibleLike != null && scene != SceneKind.UNKNOWN) {
+            return AgentDecision(scene, AgentIntent.LIKE, 0.78f,
+                "Commande Like sémantique présente dans l'arbre d'accessibilité courant.",
+                Rect(accessibleLike.bounds))
+        }
+
+        return AgentDecision(scene, AgentIntent.ABSTAIN, 0.0f,
+            "Preuves visuelles insuffisantes : aucune action n'est sûre.")
+    }
+
+    private fun containsCenter(outer: Rect, inner: Rect): Boolean {
+        val x = inner.centerX()
+        val y = inner.centerY()
+        return outer.contains(x, y)
+    }
+}
