@@ -102,17 +102,18 @@ class MainActivity : Activity() {
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(color(R.color.card), 20, color(R.color.card_stroke))
-        setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = rounded(color(R.color.card), 24, color(R.color.card_stroke))
+        elevation = dp(3).toFloat()
+        setPadding(dp(20), dp(20), dp(20), dp(20))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(14) }
+        ).apply { topMargin = dp(16) }
     }
 
     private fun title(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 13f
-        setTextColor(color(R.color.text_dim))
+        textSize = 12f
+        setTextColor(color(R.color.gold))
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         letterSpacing = 0.08f
         setPadding(0, 0, 0, dp(8))
@@ -131,7 +132,8 @@ class MainActivity : Activity() {
         textSize = 14f
         setTextColor(color(R.color.text))
         stateListAnimator = null
-        background = rounded(color(R.color.card_stroke), 14)
+        minHeight = dp(50)
+        background = rounded(color(R.color.button), 16, color(R.color.card_stroke))
         setPadding(dp(14), dp(10), dp(14), dp(10))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -164,12 +166,12 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, 0, 0)
         }
         names.addView(TextView(this).apply {
-            text = "AutoLiker"
-            textSize = 26f
+            text = "Ermite Kyubi"
+            textSize = 27f
             setTextColor(color(R.color.text))
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         })
-        names.addView(body("Like et actualise AFree à votre place", 13f, color(R.color.text_dim)))
+        names.addView(body("LE SOUFFLE DU KYŪBI • AUTOMATISATION AFree", 11f, color(R.color.text_dim)))
         header.addView(names)
         col.addView(header)
 
@@ -197,6 +199,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 18f
             setTextColor(Color.WHITE)
+            letterSpacing = 0.03f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             stateListAnimator = null
             minHeight = dp(58)
@@ -227,7 +230,7 @@ class MainActivity : Activity() {
 
         // Carte Préparation.
         val setup = card()
-        setup.addView(title("PRÉPARATION"))
+        setup.addView(title("01  •  PRÉPARATION"))
         serviceRow = body("")
         setup.addView(serviceRow)
         serviceButton = secondaryButton("Activer le service d'accessibilité") {
@@ -239,7 +242,7 @@ class MainActivity : Activity() {
 
         // Carte Réglages.
         val settings = card()
-        settings.addView(title("RÉGLAGES"))
+        settings.addView(title("02  •  CONFIGURATION"))
         settings.addView(body("Onglet à traiter", 14f))
         settings.addView(modeSelector())
         settings.addView(body("Vitesse", 14f))
@@ -294,10 +297,12 @@ class MainActivity : Activity() {
 
         // Carte Journal.
         val logs = card()
-        logs.addView(title("JOURNAL (30 DERNIÈRES LIGNES)"))
+        logs.addView(title("03  •  JOURNAL D’ACTIVITÉ"))
         logView = TextView(this).apply {
-            textSize = 10f
+            textSize = 11f
             typeface = Typeface.MONOSPACE
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(color(R.color.log_bg), 14)
             setTextColor(color(R.color.text_dim))
             setTextIsSelectable(true)
         }
@@ -336,9 +341,10 @@ class MainActivity : Activity() {
         fun make(label: String, mode: Int): Button = Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 15f
+            textSize = 14f
             setTextColor(Color.WHITE)
             stateListAnimator = null
+            minHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (mode == BotConfig.MODE_SHORTS) rightMargin = dp(6) else leftMargin = dp(6)
             }
@@ -372,9 +378,10 @@ class MainActivity : Activity() {
             row.addView(Button(this).apply {
                 text = label
                 isAllCaps = false
-                textSize = 15f
+                textSize = 14f
                 setTextColor(Color.WHITE)
                 stateListAnimator = null
+                minHeight = dp(48)
                 background = if (BotConfig.speed == i) gradient(color(R.color.pink), color(R.color.orange), 14)
                 else rounded(color(R.color.card_stroke), 14)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -428,13 +435,13 @@ class MainActivity : Activity() {
     ): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, dp(4))
+            setPadding(0, dp(10), 0, dp(8))
         }
         val label = body("$title : ${fmt(initial.coerceIn(min, max))}", 14f)
         val bar = SeekBar(this).apply {
             this.max = max - min
             progress = initial.coerceIn(min, max) - min
-            progressTintList = ColorStateList.valueOf(color(R.color.pink))
+            progressTintList = ColorStateList.valueOf(color(R.color.orange))
             thumbTintList = ColorStateList.valueOf(color(R.color.orange))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
