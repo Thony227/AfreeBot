@@ -361,7 +361,7 @@ class BotService : AccessibilityService() {
         }
         // Mode Vidéos : on ouvre d'abord une vignette, puis on regarde dans le lecteur.
         if (BotConfig.mode == BotConfig.MODE_VIDEOS && !inPlayer) {
-            if (checkStuck(snapshot)) return
+            if (checkStuck()) return
             openCard()
             return
         }
@@ -445,7 +445,7 @@ class BotService : AccessibilityService() {
                 refreshFeed()
                 return
             }
-            if (checkStuck()) return
+            if (checkStuck(snapshot)) return
         }
         val (sw, sh) = screenSize()
         val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
