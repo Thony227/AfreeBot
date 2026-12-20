@@ -1,9 +1,9 @@
 package fr.tonorg.autoliker
 
 /**
- * Toutes les constantes de ciblage de l'application AFree, au même endroit.
+ * Indices sémantiques et limites de sécurité pour le ciblage adaptatif de l'application AFree.
  *
- * C'est LE fichier à ajuster : le reste du code n'a pas à être modifié.
+ * Les coordonnées ne sont jamais stockées ici : chaque contrôle est retrouvé dans l'arbre courant.
  *
  * ## Procédure de découverte des viewId (service déjà activé)
  *
@@ -26,10 +26,8 @@ package fr.tonorg.autoliker
  *    `content-desc="..."` et `bounds="[x1,y1][x2,y2]"`.
  * 5. Recopiez les `resource-id` du bouton (ex. `com.arround.afree:id/xxx`) dans [LIKE_VIEW_IDS],
  *    et les `text` / `content-desc` (en minuscules) dans [LIKE_LABELS].
- * 6. Calculez la position de repli : récupérez la taille d'écran avec `adb shell wm size`
- *    (ex. 1080x2400), puis prenez le centre des `bounds` du bouton :
- *      FALLBACK_X_FRACTION = ((x1 + x2) / 2) / largeur
- *      FALLBACK_Y_FRACTION = ((y1 + y2) / 2) / hauteur
+ * 6. Ne mémorisez pas les coordonnées du bouton : le bot doit retrouver un contrôle cliquable
+ *    dans l'arbre d'accessibilité courant. Si aucun contrôle fiable n'est exposé, il s'abstient.
  * 7. Relevez aussi le libellé / l'état du bouton une fois la vidéo likée (nouveau `content-desc`,
  *    `selected="true"` ou `checked="true"`) et ajoutez-le à [LIKED_HINTS] : c'est ce qui évite de
  *    "dé-liker" une vidéo déjà likée.
@@ -73,36 +71,6 @@ object Targets {
         "retirer",
         "aimé",
     )
-
-    /**
-     * Position de repli du bouton like dans l'onglet SHORTS, en fraction de l'écran (0.0 à 1.0).
-     * Mesuré sur une capture 1080x2400 : cœur centré en (977, 1023).
-     */
-    const val FALLBACK_X_FRACTION = 0.905
-    const val FALLBACK_Y_FRACTION = 0.426
-
-    /** Barre d'onglets Shorts / Vidéos / Chaînes (capture 1080x2400 : y = 2050). */
-    const val TAB_Y_FRACTION = 0.854
-    const val TAB_SHORTS_X_FRACTION = 0.167
-    const val TAB_VIDEOS_X_FRACTION = 0.5
-
-    /** Bouton d'actualisation en haut à droite des Shorts (capture : centre en (971, 210)). */
-    const val SHORTS_REFRESH_X_FRACTION = 0.90
-    const val SHORTS_REFRESH_Y_FRACTION = 0.088
-
-    /**
-     * Onglet VIDÉOS : positions (fraction de la hauteur) du centre des vignettes à ouvrir ;
-     * l'une d'elles est choisie au hasard. Mesuré : cartes centrées vers y = 430 et y = 1215.
-     */
-    val VIDEO_CARD_Y_FRACTIONS: DoubleArray = doubleArrayOf(0.18, 0.51)
-    const val VIDEO_CARD_X_FRACTION = 0.5
-
-    /**
-     * Onglet VIDÉOS, une fois la vidéo ouverte : repli du bouton like.
-     * NON VÉRIFIÉ (aucune capture du lecteur) : à ajuster avec la procédure ci-dessus.
-     */
-    const val VIDEO_LIKE_X_FRACTION = 0.905
-    const val VIDEO_LIKE_Y_FRACTION = 0.60
 
     /** Taille plausible (en pixels, largeur ET hauteur) d'un nœud candidat au bouton like. */
     const val MIN_NODE_PX = 40

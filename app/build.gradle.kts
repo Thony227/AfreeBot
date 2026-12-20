@@ -15,9 +15,23 @@ android {
         versionName = "1.0.0"
     }
 
+    // Build only the Android CPU architectures relevant to real phones.
+    // Separate APKs prevent shipping both native ML Kit binaries in one file.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // CI signs this optimized test build with the standard debug key.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -31,14 +45,11 @@ android {
     }
 
     testOptions {
-        // Les classes android.* du SDK sont des stubs : on ne les appelle pas dans les tests JVM,
-        // mais ce réglage évite toute exception "Stub!" si un appel indirect survient.
         unitTests.isReturnDefaultValues = true
     }
 }
 
 dependencies {
-    // Aucune dépendance d'exécution : SDK Android + kotlin-stdlib (ajoutée par le plugin Kotlin).
-    // JUnit n'est utilisé que pour les tests unitaires JVM (non embarqué dans l'APK).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }

@@ -96,6 +96,7 @@ class BotService : AccessibilityService() {
     private var events = 0
 
     private var lastSignature = 0
+    private var lastVisualSignature = 0L
     private var sameScreenCount = 0
 
     // ---------------------------------------------------------------------------------------
@@ -117,6 +118,7 @@ class BotService : AccessibilityService() {
         offHours = false
         sameScreenCount = 0
         lastSignature = 0
+        lastVisualSignature = 0L
         refreshes = 0
         stuckRefreshes = 0
         instance = this
@@ -145,6 +147,7 @@ class BotService : AccessibilityService() {
         pauseUntil = 0L
         sameScreenCount = 0
         lastSignature = 0
+        lastVisualSignature = 0L
         needTab = true
         inPlayer = false
         overlay.show()
@@ -184,13 +187,16 @@ class BotService : AccessibilityService() {
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
                 return@later
             }
-            val (x, y, how) = if (target is LikeTarget.Found) {
-                Triple(target.rect.exactCenterX(), target.rect.exactCenterY(), target.how)
-            } else {
-                Triple((w * Targets.FALLBACK_X_FRACTION).toFloat(), (h * Targets.FALLBACK_Y_FRACTION).toFloat(), "fallback")
+            if (target !is LikeTarget.Found) {
+                overlay.message("Bouton like non détecté : aucun appui envoyé")
+                Logger.log("test", null, null, 0, "like target not found; safe skip")
+                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+                return@later
             }
+            val x = target.rect.exactCenterX()
+            val y = target.rect.exactCenterY()
             overlay.message("Test : appui sur le cœur")
-            press(x, y, "test-like:$how") {
+            press(x, y, "test-like:${target.how}") {
                 overlay.message("❤ Appui envoyé")
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
             }
@@ -364,24 +370,37 @@ class BotService : AccessibilityService() {
         later(Human.watch()) { act() }
     }
 
-    /** Appuie sur l'onglet Shorts ou Vidéos (sans effet s'il est déjà sélectionné). */
+    /** Sélectionne l'onglet demandé en lisant son libellé et son contrôle cliquable actuel. */
     private fun selectTab() {
-        val (sw, sh) = screenSize()
-        val xFrac = if (BotConfig.mode == BotConfig.MODE_VIDEOS) Targets.TAB_VIDEOS_X_FRACTION else Targets.TAB_SHORTS_X_FRACTION
+        val labels = if (BotConfig.mode == BotConfig.MODE_VIDEOS) {
+            listOf("vidéos", "videos", "video")
+        } else {
+            listOf("shorts")
+        }
+        val target = findClickableLabelRect(labels)
+        if (target == null) {
+            Logger.log("tab", null, null, 0, "onglet non identifié dans l'arbre d'accessibilité ; aucun appui")
+            overlay.message("Onglet non identifié · observation en attente")
+            later(Human.settle() + Human.gap()) { tick() }
+            return
+        }
         needTab = false
-        press((sw * xFrac).toFloat(), (sh * Targets.TAB_Y_FRACTION).toFloat(), "tab") {
+        press(target.exactCenterX(), target.exactCenterY(), "tab:accessibility") {
             later(Human.settle()) { tick() }
         }
     }
 
-    /** Mode Vidéos : ouvre une vignette du fil. */
+    /** Mode Vidéos : choisit une vignette parmi les grands contrôles cliquables détectés. */
     private fun openCard() {
-        val (sw, sh) = screenSize()
-        val ys = Targets.VIDEO_CARD_Y_FRACTIONS
-        val i = Human.uniform(0.0, ys.size.toDouble()).toInt().coerceIn(0, ys.size - 1)
-        val x = (sw * (Targets.VIDEO_CARD_X_FRACTION + Human.jitter(0.12))).toFloat()
-        val y = (sh * ys[i]).toFloat()
-        press(x, y, "open-video") {
+        val cards = findVideoCardRects()
+        if (cards.isEmpty()) {
+            Logger.log("open-video", null, null, 0, "aucune vignette cliquable identifiée ; aucun appui")
+            overlay.message("Vignette non identifiée · observation en attente")
+            later(Human.settle() + Human.gap()) { tick() }
+            return
+        }
+        val target = cards[Human.uniform(0.0, cards.size.toDouble()).toInt().coerceIn(0, cards.lastIndex)]
+        press(target.exactCenterX(), target.exactCenterY(), "open-video:accessibility") {
             inPlayer = true
             later(Human.settle()) { tick() }
         }
@@ -412,39 +431,170 @@ class BotService : AccessibilityService() {
 
     /** Fin du visionnage : décide du like, puis glisse vers la vidéo suivante. */
     private fun act() {
-        if (BotConfig.paused) {
-            idleTick()
-            return
+        if (BotConfig.paused) { idleTick(); return }
+        // Les yeux observent chaque vidéo avant toute décision.
+        ScreenVision.observe(this) { result ->
+            if (!started) {
+                result.getOrNull()?.previewBitmap?.recycle()
+                return@observe
+            }
+            val snapshot = result.getOrNull()
+            if (snapshot != null) {
+                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature} icons=${snapshot.iconCandidates.joinToString { "${it.kind}:${"%.2f".format(it.confidence)}${if (it.kind == VisualIconKind.HEART) ":filled=${it.filled}" else ""}" }}: ${snapshot.describe()}")
+                val visualHints = snapshot.iconCandidates.joinToString { candidate ->
+                    val state = if (candidate.kind == VisualIconKind.HEART) when (candidate.filled) {
+                        true -> " · rempli"
+                        false -> " · contour"
+                        null -> " · état incertain"
+                    } else ""
+                    "${candidate.kind} ${(candidate.confidence * 100).toInt()}%$state"
+                }
+                val visionDetail = listOf(
+                    snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" },
+                    visualHints
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                overlay.vision("YEUX ACTIFS", visionDetail, snapshot.previewBitmap)
+                overlay.message("Observation terminée · ${snapshot.lines.size} lignes · ${snapshot.iconCandidates.size} icônes")
+            } else {
+                Logger.log("vision", null, null, 0, "capture/OCR indisponible")
+                overlay.vision("VISION INDISPONIBLE", "Capture OCR impossible · ciblage accessibilité uniquement")
+                overlay.message("Vision indisponible · accessibilité")
+            }
+            actAfterObservation(snapshot)
         }
-        if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
+    }
 
+    private fun actAfterObservation(snapshot: VisionSnapshot?) {
+        if (BotConfig.paused) { idleTick(); return }
+        if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+            if (isEndOfFeed(snapshot)) {
+                Logger.log("feed-end", null, null, 0, "message de fin de fil détecté par OCR")
+                overlay.vision("FIN DU FIL DÉTECTÉ", "Recherche de la commande d'actualisation")
+                refreshFeed()
+                return
+            }
+            if (checkStuck(snapshot)) return
+        }
         val (sw, sh) = screenSize()
-        val w = sw
-        val h = sh
         val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
-
         if (!Human.likes()) {
             Logger.log("decision", null, null, 0, "no-like")
-            next(w, h, slip == Slip.BACK)
+            next(sw, sh, slip == Slip.BACK)
             return
         }
-
-        when (val target = findLikeTarget()) {
-            is LikeTarget.AlreadyLiked -> {
-                Logger.log("decision", null, null, 0, "already-liked")
-                next(w, h, slip == Slip.BACK)
-            }
+        val accessibilityTarget = findLikeTarget()
+        val visualTarget = if (accessibilityTarget is LikeTarget.NotFound && snapshot != null) {
+            findVisualLikeTarget(snapshot)
+        } else null
+        val target = visualTarget ?: accessibilityTarget
+        when (target) {
+            is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
             is LikeTarget.Found -> {
                 val r = target.rect
-                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, w, h)
+                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, sw, sh)
             }
             is LikeTarget.NotFound -> {
-                val videos = BotConfig.mode == BotConfig.MODE_VIDEOS
-                val fx = (w * (if (videos) Targets.VIDEO_LIKE_X_FRACTION else Targets.FALLBACK_X_FRACTION)).toFloat()
-                val fy = (h * (if (videos) Targets.VIDEO_LIKE_Y_FRACTION else Targets.FALLBACK_Y_FRACTION)).toFloat()
-                like(fx, fy, Targets.MIN_NODE_PX * 2, "fallback", slip, w, h)
+                Logger.log("decision", null, null, 0, "like target not identified; safe skip")
+                overlay.message("Like non identifié · aucune action")
+                next(sw, sh, slip == Slip.BACK)
             }
         }
+    }
+
+    /** Détecte quelques messages explicites de fin de fil, sans se fier à des coordonnées fixes. */
+    private fun isEndOfFeed(snapshot: VisionSnapshot?): Boolean {
+        if (snapshot == null) return false
+        val endPhrases = listOf(
+            "aucune vidéo disponible",
+            "plus de vidéos",
+            "pas d'autres vidéos",
+            "no more videos",
+            "you're all caught up",
+            "you are all caught up",
+            "you're up to date"
+        )
+        return snapshot.lines.any { line ->
+            val text = line.value.lowercase().replace('’', '\'')
+            val centerY = (line.top + line.bottom) / 2f
+            val centerX = (line.left + line.right) / 2f
+            centerY in (snapshot.height * 0.18f)..(snapshot.height * 0.84f) &&
+                centerX in (snapshot.width * 0.12f)..(snapshot.width * 0.88f) &&
+                endPhrases.any { text.contains(it) }
+        }
+    }
+
+    /**
+     * Complément OCR prudent : ne retient qu'un libellé explicite du bouton Like dans la colonne
+     * droite, à l'emplacement courant. L'OCR ne fournit jamais de coordonnées mémorisées.
+     */
+    private fun findVisualLikeTarget(snapshot: VisionSnapshot): LikeTarget? {
+        val likedHints = Targets.LIKED_HINTS
+        val likeHints = Targets.LIKE_LABELS
+        val candidate = snapshot.lines.firstOrNull { line ->
+            val label = line.value.lowercase()
+            val r = android.graphics.Rect(line.left, line.top, line.right, line.bottom)
+            val rightSide = r.centerX() > snapshot.width * 0.68f
+            val inVideoArea = r.centerY() in (snapshot.height * 0.15f).toInt()..(snapshot.height * 0.88f).toInt()
+            val plausibleSize = r.width() in 8..(snapshot.width * 0.28f).toInt() &&
+                r.height() in 8..(snapshot.height * 0.10f).toInt()
+            rightSide && inVideoArea && plausibleSize &&
+                (likedHints.any { label.contains(it) } || likeHints.any { label.contains(it) })
+        }
+        if (candidate != null) {
+            val label = candidate.value.lowercase()
+            if (likedHints.any { label.contains(it) }) {
+                Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
+                return LikeTarget.AlreadyLiked
+            }
+            val clickable = findClickableRectContaining(
+                (candidate.left + candidate.right) / 2,
+                (candidate.top + candidate.bottom) / 2
+            )
+            if (clickable != null) {
+                Logger.log("vision-like", clickable.exactCenterX(), clickable.exactCenterY(), 0, "indice OCR associé à un contrôle cliquable")
+                return LikeTarget.Found(clickable, "ocr+clickable")
+            }
+            Logger.log("vision-like", null, null, 0, "libellé OCR sans contrôle cliquable associé")
+        }
+
+        // Le cœur est reconnu sur la capture actuelle. On distingue son contour (non aimé)
+        // de sa forme remplie (déjà aimé), puis on exige un contrôle cliquable sous le pictogramme.
+        val heart = snapshot.iconCandidates
+            .filter { it.kind == VisualIconKind.HEART }
+            .singleOrNull()
+        if (heart != null) {
+            when (heart.filled) {
+                true -> {
+                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                        "cœur rempli détecté : vidéo déjà aimée")
+                    return LikeTarget.AlreadyLiked
+                }
+                false -> {
+                    val clickable = clickableForVisualIcon(heart)
+                    if (clickable != null) {
+                        Logger.log("vision-heart", clickable.exactCenterX(), clickable.exactCenterY(), 0,
+                            "cœur contour reconnu et associé à un contrôle cliquable")
+                        return LikeTarget.Found(clickable, "vision-heart")
+                    }
+                    Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                        "cœur contour reconnu, mais aucun contrôle cliquable fiable sous l'icône")
+                }
+                null -> Logger.log("vision-heart", heart.bounds.exactCenterX(), heart.bounds.exactCenterY(), 0,
+                    "cœur reconnu, état rempli/contour incertain : aucune bascule")
+            }
+        }
+        return null
+    }
+
+    /** Associe une icône visuelle à un contrôle cliquable proche, sans utiliser l'icône seule. */
+    private fun clickableForVisualIcon(candidate: VisualIconCandidate): android.graphics.Rect? {
+        val cx = candidate.bounds.centerX()
+        val cy = candidate.bounds.centerY()
+        val clickable = findClickableRectContaining(cx, cy) ?: return null
+        val maxWidth = (candidate.bounds.width() * 2.5f).toInt().coerceAtLeast(candidate.bounds.width())
+        val maxHeight = (candidate.bounds.height() * 2.5f).toInt().coerceAtLeast(candidate.bounds.height())
+        if (clickable.width() > maxWidth || clickable.height() > maxHeight) return null
+        return clickable
     }
 
     /**
@@ -452,11 +602,15 @@ class BotService : AccessibilityService() {
      * (les glissements n'ont rien changé), on tente une récupération. Inactif en mode simulation
      * puisqu'aucun geste n'y est envoyé.
      */
-    private fun checkStuck(): Boolean {
+    private fun checkStuck(snapshot: VisionSnapshot? = null): Boolean {
         if (BotConfig.dryRun) return false
         val signature = screenSignature()
-        if (signature != 0 && signature == lastSignature) sameScreenCount++ else sameScreenCount = 0
+        val visualSignature = snapshot?.visualSignature ?: 0L
+        val sameAccessibility = signature != 0 && signature == lastSignature
+        val sameVisual = snapshot == null || (visualSignature != 0L && visualSignature == lastVisualSignature)
+        if (sameAccessibility && sameVisual) sameScreenCount++ else sameScreenCount = 0
         lastSignature = signature
+        if (snapshot != null) lastVisualSignature = visualSignature
         if (signature != 0 && signature != lastBeforeStuck) stuckRefreshes = 0
         if (sameScreenCount >= 3) {
             sameScreenCount = 0
@@ -482,35 +636,93 @@ class BotService : AccessibilityService() {
     /** Tirer pour actualiser, attendre le chargement, puis reprendre le cycle. */
     private fun refreshFeed() {
         val (sw, sh) = screenSize()
-        refreshes++
-        statRefreshes = refreshes
         if (BotConfig.dryRun) {
             Logger.log("refresh[dry]", null, null, 0, "simulated")
             markProgress()
             later(Human.settle()) { tick() }
             return
         }
-        if (BotConfig.mode == BotConfig.MODE_SHORTS && stuckRefreshes <= 1) {
-            // Shorts : bouton d'actualisation en haut à droite.
-            val bx = (sw * Targets.SHORTS_REFRESH_X_FRACTION).toFloat()
-            val by = (sh * Targets.SHORTS_REFRESH_Y_FRACTION).toFloat()
-            press(bx, by, "refresh-button") {
-                later(Human.settle() + Human.gap()) { tick() }
+        if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+            // Recherche de la flèche en haut à droite sur la capture actuelle.
+            ScreenVision.observe(this) { result ->
+                if (!started) {
+                    result.getOrNull()?.previewBitmap?.recycle()
+                    return@observe
+                }
+                val snap = result.getOrNull()
+                val ocrHint = snap?.lines?.firstOrNull {
+                    (it.value.contains("actualiser", true) || it.value.contains("rafraîchir", true) ||
+                        it.value.contains("refresh", true) || it.value.contains("reload", true)) &&
+                    it.left > snap.width * 0.68 && it.top < snap.height * 0.28
+                }
+                // L'OCR indique où chercher, mais son rectangle de texte n'est jamais cliqué.
+                val ocrTarget = ocrHint?.let {
+                    findClickableRectContaining((it.left + it.right) / 2, (it.top + it.bottom) / 2)
+                }
+                val accessibilityTarget = ocrTarget ?: findRefreshControlRect()
+                val visualRefresh = snap?.iconCandidates
+                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.74f }
+                    ?.singleOrNull()
+                    ?.let { clickableForVisualIcon(it) }
+                if (visualRefresh != null && accessibilityTarget == null) {
+                    Logger.log("vision-refresh", visualRefresh.exactCenterX(), visualRefresh.exactCenterY(), 0,
+                        "flèche circulaire reconnue et associée à un contrôle cliquable")
+                }
+                val target = accessibilityTarget ?: visualRefresh
+                if (target == null) {
+                    snap?.previewBitmap?.recycle()
+                    Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
+                    overlay.message("Flèche non identifiée · attente")
+                    later(Human.settle() + Human.gap()) { tick() }
+                    return@observe
+                }
+                snap?.previewBitmap?.recycle()
+                // Le hash des pixels centraux varie aussi pendant la lecture normale d'une vidéo.
+                // On mémorise donc l'arbre d'accessibilité avant le clic et on exige un changement
+                // de contenu OCR ou de structure/texte accessible pour confirmer le rechargement.
+                val beforeAccessibilitySignature = screenSignature()
+                press(target.exactCenterX(), target.exactCenterY(), "refresh-top-right") {
+                    later(Human.settle() + Human.gap()) {
+                        ScreenVision.observe(this) { after ->
+                            val nextSnapshot = after.getOrNull()
+                            val afterAccessibilitySignature = screenSignature()
+                            val evidence = RefreshEvidence.compare(
+                                beforeText = snap?.textSignature ?: 0L,
+                                afterText = nextSnapshot?.textSignature ?: 0L,
+                                beforeAccessibility = beforeAccessibilitySignature,
+                                afterAccessibility = afterAccessibilitySignature,
+                                beforePixels = snap?.visualSignature ?: 0L,
+                                afterPixels = nextSnapshot?.visualSignature ?: 0L
+                            )
+                            val changed = evidence.confirmed
+                            Logger.log(
+                                "refresh-verify", null, null, 0,
+                                "confirmé=$changed texte=${evidence.textChanged} accessibilité=${evidence.accessibilityChanged} pixels=${evidence.pixelsChanged}"
+                            )
+                            if (changed) {
+                                refreshes++
+                                statRefreshes = refreshes
+                                updateNotification()
+                                overlay.vision(
+                                    "ACTUALISATION CONFIRMÉE",
+                                    nextSnapshot?.describe()?.ifBlank { "Nouveau contenu détecté" } ?: "Contenu accessible modifié",
+                                    nextSnapshot?.previewBitmap
+                                )
+                            } else {
+                                nextSnapshot?.previewBitmap?.recycle()
+                                overlay.vision(
+                                    "ACTUALISATION NON CONFIRMÉE",
+                                    if (evidence.pixelsChanged) "Vidéo animée, mais fil non confirmé" else "Contenu identique · nouvelle observation nécessaire"
+                                )
+                            }
+                            tick()
+                        }
+                    }
+                }
             }
             return
         }
-        val g = gen
-        val holder = arrayOfNulls<SwipePlan>(1)
-        holder[0] = pullRefresh(sh, sw) { ok ->
-            if (running && g == gen) {
-                val plan = holder[0]
-                Logger.log("refresh", plan?.x0, plan?.y0, plan?.totalMs ?: 0L, if (ok) "ok" else "failed")
-                actions++
-                if (ok) markProgress()
-                updateNotification()
-                later(Human.settle() + Human.gap()) { tick() }
-            }
-        }
+        Logger.log("refresh", null, null, 0, "actualisation automatique réservée au mode Shorts")
     }
 
     /** Applique le like (avec le raté éventuel), puis enchaîne sur le glissement. */

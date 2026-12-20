@@ -34,7 +34,7 @@ sealed class LikeTarget {
     /** Bouton trouvé mais la vidéo est déjà likée : ne pas toucher. */
     object AlreadyLiked : LikeTarget()
 
-    /** Aucun candidat plausible : l'appelant peut se rabattre sur les coordonnées relatives. */
+    /** Aucun candidat suffisamment fiable : l'appelant doit s'abstenir de cliquer. */
     object NotFound : LikeTarget()
 }
 
@@ -48,6 +48,51 @@ fun rect(node: AccessibilityNodeInfo): Rect {
     val r = Rect()
     node.getBoundsInScreen(r)
     return r
+}
+
+/**
+ * Retourne les limites du contrôle réellement cliquable : le nœud lui-même ou l'un de ses
+ * parents proches. Un simple libellé OCR/accessibilité n'est jamais utilisé comme point d'appui.
+ */
+private fun clickableBounds(node: AccessibilityNodeInfo): Rect? {
+    var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
+    try {
+        repeat(5) {
+            val candidate = current ?: return null
+            if (candidate.isVisibleToUser && candidate.isClickable) {
+                val bounds = rect(candidate)
+                if (!bounds.isEmpty) return Rect(bounds)
+            }
+            val parent = candidate.parent
+            recycleCompat(candidate)
+            current = parent
+        }
+        return null
+    } finally {
+        recycleCompat(current)
+    }
+}
+
+/** Associe un indice visuel OCR au contrôle cliquable qui le contient sur l'écran courant. */
+fun AccessibilityService.findClickableRectContaining(x: Int, y: Int): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        var best: Rect? = null
+        var bestArea = Long.MAX_VALUE
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable) return@walk
+            val bounds = rect(node)
+            if (!bounds.contains(x, y)) return@walk
+            val area = bounds.width().toLong() * bounds.height().toLong()
+            if (area in 1 until bestArea) {
+                bestArea = area
+                best = Rect(bounds)
+            }
+        }
+        return best
+    } finally {
+        recycleCompat(root)
+    }
 }
 
 /** Libère un nœud sur les anciennes versions d'Android (no-op depuis l'API 33). */
@@ -192,6 +237,135 @@ private fun AccessibilityService.dispatchSegments(segments: List<Segment>, done:
 }
 
 /**
+ * Repère le contrôle d'actualisation dans la zone supérieure droite de l'écran actuel.
+ * Aucun point d'appui mémorisé : le rectangle vient de l'arbre d'accessibilité courant.
+ */
+fun AccessibilityService.findRefreshControlRect(): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val (sw, sh) = screenSize()
+        val labelled = ArrayList<Rect>()
+        val semanticIcons = ArrayList<Rect>()
+        val minSide = (resources.displayMetrics.density * 24f).toInt().coerceAtLeast(24)
+        val maxSide = (resources.displayMetrics.density * 76f).toInt().coerceAtLeast(76)
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val r = rect(node)
+            if (r.isEmpty || r.centerX() < sw * 0.68f || r.centerY() > sh * 0.28f) return@walk
+            val label = textOf(node)
+            if (listOf("actualiser", "rafraîchir", "refresh", "reload").any { label.contains(it) }) {
+                clickableBounds(node)?.let { labelled.add(it) }
+                return@walk
+            }
+            val className = node.className?.toString().orEmpty()
+            // Un ImageView peut être enfant d'un bouton cliquable : on récupère son vrai parent
+            // interactif, puis on valide la géométrie de ce contrôle plutôt que celle de l'image.
+            if (!className.contains("ImageButton", true) &&
+                !className.contains("IconButton", true) &&
+                !className.contains("ImageView", true)) return@walk
+            val control = clickableBounds(node) ?: return@walk
+            val ratio = control.width().toFloat() / control.height().coerceAtLeast(1)
+            if (control.width() !in minSide..maxSide ||
+                control.height() !in minSide..maxSide || ratio !in 0.72f..1.38f) return@walk
+            // Un bouton image unique dans la zone haute droite est un indice sémantique.
+            semanticIcons.add(control)
+        }
+        if (labelled.size == 1) return labelled.first()
+        if (labelled.size > 1) return null
+        // Ne clique que si l'arbre expose un seul bouton-image plausible dans cette zone.
+        val unique = semanticIcons.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.singleOrNull()
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Recherche un contrôle visible à partir de son texte ou de sa description d'accessibilité.
+ * Le rectangle retourné est celui fourni par Android pour l'écran courant : aucune coordonnée
+ * mesurée sur un autre téléphone n'est réutilisée.
+ */
+fun AccessibilityService.findVisibleLabelRect(labels: List<String>): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val (sw, sh) = screenSize()
+        var best: Rect? = null
+        var bestScore = Double.MAX_VALUE
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val label = textOf(node)
+            if (label.isEmpty() || labels.none { label.contains(it.lowercase()) }) return@walk
+            val r = rect(node)
+            if (r.isEmpty || r.width() > sw * 0.45 || r.height() > sh * 0.25) return@walk
+            // Préfère le contrôle le plus petit : souvent le vrai bouton plutôt que son conteneur.
+            val score = r.width().toDouble() * r.height().toDouble()
+            if (score < bestScore) {
+                bestScore = score
+                best = Rect(r)
+            }
+        }
+        return best
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Trouve un onglet par son libellé et son contrôle cliquable actuel.
+ * Les coordonnées viennent exclusivement de la hiérarchie visible à cet instant.
+ */
+fun AccessibilityService.findClickableLabelRect(labels: List<String>): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val candidates = ArrayList<Rect>()
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val label = textOf(node)
+            if (label.isEmpty() || labels.none { label.contains(it.lowercase()) }) return@walk
+            val bounds = clickableBounds(node) ?: return@walk
+            if (bounds.width() < 24 || bounds.height() < 20) return@walk
+            candidates.add(bounds)
+        }
+        val unique = candidates.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.minByOrNull { it.width().toLong() * it.height() }
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
+ * Détecte les vignettes vidéo parmi les grands contrôles cliquables visibles.
+ * Aucune position de grille ou coordonnée d'écran n'est mémorisée.
+ */
+fun AccessibilityService.findVideoCardRects(): List<Rect> {
+    val root = rootInActiveWindow ?: return emptyList()
+    try {
+        val (sw, sh) = screenSize()
+        val candidates = ArrayList<Rect>()
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser || !node.isClickable) return@walk
+            val bounds = rect(node)
+            if (bounds.isEmpty || bounds.centerY() !in (sh * 0.12f).toInt()..(sh * 0.88f).toInt()) return@walk
+            if (bounds.width() < sw * 0.25f || bounds.height() < sh * 0.12f) return@walk
+            val ratio = bounds.width().toFloat() / bounds.height().coerceAtLeast(1)
+            if (ratio !in 0.45f..2.4f) return@walk
+            candidates.add(Rect(bounds))
+        }
+        // Les wrappers parents sont souvent plus grands que la vignette : on conserve les
+        // rectangles minimaux qui ne sont pas contenus dans un autre candidat plus petit.
+        val unique = candidates.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.filter { candidate ->
+            unique.none { other ->
+                other != candidate && candidate.contains(other) &&
+                    other.width().toLong() * other.height() < candidate.width().toLong() * candidate.height()
+            }
+        }.sortedWith(compareBy<Rect> { it.top }.thenBy { it.left })
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
  * Cherche le bouton like : d'abord par viewId, puis par libellés filtrés par une taille de nœud
  * plausible. Renvoie son rectangle, ou `null` s'il est introuvable ou si la vidéo est déjà likée
  * (voir [findLikeTarget] pour distinguer les deux cas).
@@ -202,15 +376,17 @@ fun AccessibilityService.findLikeRect(): Rect? = (findLikeTarget() as? LikeTarge
 fun AccessibilityService.findLikeTarget(): LikeTarget {
     val root = rootInActiveWindow ?: return LikeTarget.NotFound
     try {
-        // 1) viewId candidats, dans l'ordre.
+        // 1) viewId candidats : on exige un contrôle cliquable et des dimensions plausibles.
         for (id in Targets.LIKE_VIEW_IDS) {
             val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
             var result: LikeTarget? = null
             for (n in nodes) {
                 if (result == null && n.isVisibleToUser) {
-                    val r = rect(n)
-                    if (r.width() > 0 && r.height() > 0) {
-                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked else LikeTarget.Found(r, "id:$id")
+                    val r = clickableBounds(n)
+                    if (r != null && r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
+                        r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) {
+                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked
+                        else LikeTarget.Found(r, "id:$id")
                     }
                 }
                 recycleCompat(n)
@@ -218,26 +394,24 @@ fun AccessibilityService.findLikeTarget(): LikeTarget {
             if (result != null) return result
         }
 
-        // 2) libellés, filtrés par taille plausible ; on retient le candidat le plus proche du repli.
+        // 2) Libellés : ils servent à identifier le contrôle, jamais à fournir eux-mêmes le point
+        // d'appui. Le contrôle cliquable parent doit être présent dans la hiérarchie actuelle.
         val (sw, sh) = screenSize()
-        val fx = sw * Targets.FALLBACK_X_FRACTION
-        val fy = sh * Targets.FALLBACK_Y_FRACTION
         var best: LikeTarget? = null
-        var bestDist = Double.MAX_VALUE
+        var bestArea = Long.MAX_VALUE
         walk(root, 0, IntArray(1)) { n ->
             if (!n.isVisibleToUser) return@walk
             val text = textOf(n)
             if (text.isEmpty() || Targets.LIKE_LABELS.none { text.contains(it) }) return@walk
-            val r = rect(n)
-            val okSize = r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
-                r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX
-            if (!okSize) return@walk
-            val dx = r.exactCenterX() - fx
-            val dy = r.exactCenterY() - fy
-            val dist = dx * dx + dy * dy
-            if (dist < bestDist) {
-                bestDist = dist
-                best = if (looksLiked(n, text)) LikeTarget.AlreadyLiked else LikeTarget.Found(Rect(r), "label:$text")
+            val r = clickableBounds(n) ?: return@walk
+            if (r.width() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX ||
+                r.height() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) return@walk
+            if (r.centerX() < sw * 0.55f || r.centerY() !in (sh * 0.10f).toInt()..(sh * 0.92f).toInt()) return@walk
+            val area = r.width().toLong() * r.height().toLong()
+            if (area < bestArea) {
+                bestArea = area
+                best = if (looksLiked(n, text)) LikeTarget.AlreadyLiked
+                else LikeTarget.Found(Rect(r), "label:$text")
             }
         }
         return best ?: LikeTarget.NotFound
@@ -329,6 +503,10 @@ class TouchOverlay(private val service: AccessibilityService) {
         val ripples = ArrayList<Ripple>()
         var banner: String = ""
         var bannerUntil = 0L
+        var eyeTitle: String = "YEUX EN VEILLE"
+        var eyeDetail: String = "En attente d'une observation"
+        var eyePreview: android.graphics.Bitmap? = null
+        private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -348,6 +526,15 @@ class TouchOverlay(private val service: AccessibilityService) {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        private val eyeTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FFFFB300")
+            textSize = 30f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        private val eyeDetailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 25f
+        }
 
         override fun onDraw(canvas: Canvas) {
             val now = SystemClock.uptimeMillis()
@@ -358,6 +545,46 @@ class TouchOverlay(private val service: AccessibilityService) {
                 canvas.drawCircle(r.x, r.y, 24f + 90f * t, ring)
                 dot.alpha = (255 * (1f - t)).toInt().coerceIn(0, 255)
                 canvas.drawCircle(r.x, r.y, 14f * (1f - 0.5f * t), dot)
+            }
+            // Panneau permanent des yeux : dimensions et textes adaptés à la densité et à l'écran.
+            val density = resources.displayMetrics.density
+            val margin = 12f * density
+            val panelWidth = (width - 2f * margin).coerceAtMost(420f * density)
+            val panelHeight = 76f * density
+            val panel = RectF(margin, height * 0.115f, margin + panelWidth, height * 0.115f + panelHeight)
+            canvas.drawRoundRect(panel, 16f * density, 16f * density, pill)
+            canvas.drawRoundRect(panel, 16f * density, 16f * density, pillStroke)
+            eyeTitlePaint.textSize = 13f * density
+            eyeDetailPaint.textSize = 11f * density
+            val textLeft = panel.left + 12f * density
+            val preview = eyePreview
+            val previewWidth = if (preview != null) 44f * density else 0f
+            val maxTextWidth = panel.width() - 24f * density - previewWidth - if (preview != null) 10f * density else 0f
+            var title = eyeTitle
+            while (title.isNotEmpty() && eyeTitlePaint.measureText(title) > maxTextWidth) {
+                title = title.dropLast(1)
+            }
+            var detail = eyeDetail
+            while (detail.isNotEmpty() && eyeDetailPaint.measureText(detail) > maxTextWidth) {
+                detail = detail.dropLast(2)
+            }
+            if (detail.length < eyeDetail.length && detail.length > 2) detail = detail.dropLast(1) + "…"
+            canvas.drawText(title, textLeft, panel.top + 27f * density, eyeTitlePaint)
+            canvas.drawText(detail, textLeft, panel.top + 53f * density, eyeDetailPaint)
+            if (preview != null && !preview.isRecycled) {
+                val previewRect = RectF(
+                    panel.right - 12f * density - previewWidth,
+                    panel.top + 9f * density,
+                    panel.right - 12f * density,
+                    panel.bottom - 9f * density
+                )
+                val previewClip = Path().apply {
+                    addRoundRect(previewRect, 7f * density, 7f * density, Path.Direction.CW)
+                }
+                canvas.save()
+                canvas.clipPath(previewClip)
+                canvas.drawBitmap(preview, null, previewRect, previewPaint)
+                canvas.restore()
             }
             if (banner.isNotEmpty() && now < bannerUntil) {
                 val w = text.measureText(banner) + 80f
@@ -399,6 +626,8 @@ class TouchOverlay(private val service: AccessibilityService) {
     fun hide() {
         val v = view ?: return
         view = null
+        v.eyePreview?.takeIf { !it.isRecycled }?.recycle()
+        v.eyePreview = null
         try {
             service.getSystemService(WindowManager::class.java).removeView(v)
         } catch (e: Exception) {
@@ -410,6 +639,21 @@ class TouchOverlay(private val service: AccessibilityService) {
     fun tap(x: Float, y: Float) {
         val v = view ?: return
         v.ripples.add(Ripple(x, y, SystemClock.uptimeMillis()))
+        v.postInvalidateOnAnimation()
+    }
+
+    /** Met à jour le panneau des yeux avec ce que la dernière capture a réellement observé. */
+    fun vision(title: String, detail: String, preview: android.graphics.Bitmap? = null) {
+        val v = view ?: run {
+            preview?.recycle()
+            return
+        }
+        v.eyeTitle = title.take(32)
+        v.eyeDetail = detail.replace('\n', ' ').take(90)
+        if (preview != null && preview !== v.eyePreview) {
+            v.eyePreview?.takeIf { !it.isRecycled }?.recycle()
+            v.eyePreview = preview
+        }
         v.postInvalidateOnAnimation()
     }
 
