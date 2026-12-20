@@ -192,6 +192,36 @@ private fun AccessibilityService.dispatchSegments(segments: List<Segment>, done:
 }
 
 /**
+ * Recherche un contrôle visible à partir de son texte ou de sa description d'accessibilité.
+ * Le rectangle retourné est celui fourni par Android pour l'écran courant : aucune coordonnée
+ * mesurée sur un autre téléphone n'est réutilisée.
+ */
+fun AccessibilityService.findVisibleLabelRect(labels: List<String>): Rect? {
+    val root = rootInActiveWindow ?: return null
+    try {
+        val (sw, sh) = screenSize()
+        var best: Rect? = null
+        var bestScore = Double.MAX_VALUE
+        walk(root, 0, IntArray(1)) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val label = textOf(node)
+            if (label.isEmpty() || labels.none { label.contains(it.lowercase()) }) return@walk
+            val r = rect(node)
+            if (r.isEmpty || r.width() > sw * 0.45 || r.height() > sh * 0.25) return@walk
+            // Préfère le contrôle le plus petit : souvent le vrai bouton plutôt que son conteneur.
+            val score = r.width().toDouble() * r.height().toDouble()
+            if (score < bestScore) {
+                bestScore = score
+                best = Rect(r)
+            }
+        }
+        return best
+    } finally {
+        recycleCompat(root)
+    }
+}
+
+/**
  * Cherche le bouton like : d'abord par viewId, puis par libellés filtrés par une taille de nœud
  * plausible. Renvoie son rectangle, ou `null` s'il est introuvable ou si la vidéo est déjà likée
  * (voir [findLikeTarget] pour distinguer les deux cas).
