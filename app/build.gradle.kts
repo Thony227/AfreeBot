@@ -15,6 +15,17 @@ android {
         versionName = "1.0.0"
     }
 
+    // Build only the Android CPU architectures relevant to real phones.
+    // Separate APKs prevent shipping both native ML Kit binaries in one file.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
