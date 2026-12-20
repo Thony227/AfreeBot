@@ -60,13 +60,14 @@ def main() -> None:
         "microsoft/Florence-2-base",
         trust_remote_code=True,
     )
-    captioner_dir = OUT / "icon_caption"
+    # Keep the 1.08 GB weights in the runner's cache, never inside the upload artifact.
+    captioner_dir = Path.home() / ".cache" / "omniparser" / "icon_caption"
     captioner_dir.mkdir(parents=True, exist_ok=True)
     for filename in ("config.json", "generation_config.json", "model.safetensors"):
         hf_hub_download(
             repo_id="microsoft/OmniParser-v2.0",
             filename=f"icon_caption/{filename}",
-            local_dir=OUT,
+            local_dir=captioner_dir.parent,
         )
     def cpu_compatible_imports(filename):
         imports = get_imports(filename)
