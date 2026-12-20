@@ -148,6 +148,9 @@ object ScreenVision {
         // Signature du texte reconnu : plus fiable qu'une simple différence de pixels vidéo
         // pour confirmer qu'un changement de fil a réellement eu lieu après actualisation.
         val textSignature = lines
+            // Les sous-titres et textes incrustés au centre de la vidéo peuvent changer à chaque
+            // image. On privilégie les métadonnées proches du bas de l'interface Shorts.
+            .filter { it.top >= bitmap.height * 0.62f }
             .map { it.value.lowercase().replace(Regex("\\s+"), " ").trim() }
             .filter { it.length >= 3 && !it.matches(Regex("[0-9\\s:.,]+")) }
             .sorted()
