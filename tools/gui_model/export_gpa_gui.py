@@ -78,7 +78,7 @@ def main() -> None:
                 "class_name": names.get(str(int(class_id)), "unknown"),
             })
     (OUT / "reference-detections.json").write_text(
-        json.dumps(reference_detections, indent=2, ensure_ascii=False) + "\\n",
+        json.dumps(reference_detections, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
