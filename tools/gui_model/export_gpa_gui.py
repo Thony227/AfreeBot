@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 
 import onnx
+import onnxruntime as ort
+import numpy as np
 from huggingface_hub import hf_hub_download
 from ultralytics import YOLO
 
@@ -63,6 +65,21 @@ def main() -> None:
     graph = onnx.load(str(destination))
     onnx.checker.check_model(graph, full_check=True)
 
+    # Execute a real CPU inference pass, not just a graph parse.
+    session = ort.InferenceSession(
+        str(destination),
+        providers=["CPUExecutionProvider"],
+    )
+    model_input = session.get_inputs()[0]
+    input_shape = [
+        int(dimension) if isinstance(dimension, int) else 1
+        for dimension in model_input.shape
+    ]
+    sample = np.zeros(input_shape, dtype=np.float32)
+    outputs = session.run(None, {model_input.name: sample})
+    if not outputs or any(not np.isfinite(output).all() for output in outputs):
+        raise RuntimeError("ONNX Runtime smoke test returned empty or non-finite outputs")
+
     metadata = {
         "repository": REPO_ID,
         "checkpoint": MODEL_FILE,
@@ -78,7 +95,10 @@ def main() -> None:
         "checkpoint_bytes": checkpoint.stat().st_size,
         "onnx_bytes": destination.stat().st_size,
         "onnx_sha256": sha256(destination),
-        "validation": "ONNX checker passed; app-device latency and AFree accuracy not yet measured",
+        "input_name": model_input.name,
+        "input_shape": input_shape,
+        "output_shapes": [list(output.shape) for output in outputs],
+        "validation": "ONNX checker and ONNX Runtime CPU smoke test passed; app-device latency and AFree accuracy not yet measured",
     }
     (OUT / "model-metadata.json").write_text(
         json.dumps(metadata, indent=2, ensure_ascii=False) + "\n",
