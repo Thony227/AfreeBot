@@ -43,6 +43,26 @@ class ObservationParsingTests(unittest.TestCase):
         self.assertEqual(result["scene"], "unknown")
         self.assertEqual(result["elements"], [])
 
+    def test_string_false_does_not_mark_feed_as_ended(self):
+        result = _validate_observation({
+            "scene": "shorts_feed",
+            "feed_end": "false",
+            "elements": [],
+        })
+        self.assertFalse(result["feed_end"])
+
+    def test_non_finite_confidence_is_dropped(self):
+        result = _validate_observation({
+            "scene": "shorts_feed",
+            "elements": [{
+                "role": "like_button",
+                "state": "unliked",
+                "bbox": [1, 1, 5, 5],
+                "confidence": float("nan"),
+            }],
+        })
+        self.assertEqual(result["elements"], [])
+
     def test_caps_number_of_elements(self):
         result = _validate_observation({
             "scene": "other",
