@@ -140,9 +140,9 @@ object ScreenVision {
         }
         // Analyse la capture complète avant de la recycler. Seuls les rectangles et scores survivent.
         val iconCandidates = VisualIconDetector.detect(bitmap)
-        // Full ONNX detector runs off the accessibility/UI thread. It only returns regions;
+        // Full OmniParser V2 ONNX detector runs off the accessibility/UI thread. It only returns regions;
         // semantics still require OCR, accessibility evidence and an icon captioner.
-        val uiRegions = GpaGuiDetector.get(service)?.let { detector ->
+        val uiRegions = OmniParserV3Detector.get(service)?.let { detector ->
             runCatching { detector.detect(bitmap) }.getOrDefault(emptyList())
         } ?: emptyList()
         // The eyes thumbnail shows the entire current screen, including the right-side
