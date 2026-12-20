@@ -31,6 +31,32 @@ class VisualAgentTest {
         )
         assertEquals(AgentIntent.LIKE, decision.intent)
         assertEquals(FrameBounds(90, 90, 150, 150), decision.target)
+        assertEquals(FrameBounds(100, 100, 140, 140), decision.anchor)
+    }
+
+    @Test
+    fun selectsTheSmallestLiveClickableRectangleContainingTheHeartAcrossScales() {
+        val heart = FrameBounds(500, 900, 548, 948)
+        val broadContainer = VisibleControl("container", FrameBounds(430, 820, 620, 1040), true)
+        val actualButton = VisibleControl("button", FrameBounds(488, 888, 560, 960), true)
+        val decision = VisualAgent.decide(
+            SceneKind.SHORTS_FEED,
+            listOf(VisualIconCandidate(VisualIconKind.HEART, heart, 0.93f, false)),
+            listOf(broadContainer, actualButton)
+        )
+        assertEquals(AgentIntent.LIKE, decision.intent)
+        assertEquals(actualButton.bounds, decision.target)
+        assertEquals(heart, decision.anchor)
+    }
+
+    @Test
+    fun doesNotAssociateAHeartWithANearbyButNonContainingControl() {
+        val decision = VisualAgent.decide(
+            SceneKind.SHORTS_FEED,
+            listOf(VisualIconCandidate(VisualIconKind.HEART, FrameBounds(500, 900, 548, 948), 0.93f, false)),
+            listOf(VisibleControl("nearby", FrameBounds(570, 900, 640, 970), true))
+        )
+        assertEquals(AgentIntent.ABSTAIN, decision.intent)
     }
 
     @Test
