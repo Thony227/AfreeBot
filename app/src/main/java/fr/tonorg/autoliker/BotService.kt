@@ -422,9 +422,11 @@ class BotService : AccessibilityService() {
             val snapshot = result.getOrNull()
             if (snapshot != null) {
                 Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height}: ${snapshot.describe()}")
-                overlay.message("Yeux actifs · ${snapshot.lines.size} lignes")
+                overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" })
+                overlay.message("Observation terminée · ${snapshot.lines.size} lignes")
             } else {
                 Logger.log("vision", null, null, 0, "capture/OCR indisponible")
+                overlay.vision("VISION INDISPONIBLE", "Capture OCR impossible · ciblage accessibilité uniquement")
                 overlay.message("Vision indisponible · accessibilité")
             }
             actAfterObservation()
@@ -490,8 +492,6 @@ class BotService : AccessibilityService() {
     /** Tirer pour actualiser, attendre le chargement, puis reprendre le cycle. */
     private fun refreshFeed() {
         val (sw, sh) = screenSize()
-        refreshes++
-        statRefreshes = refreshes
         if (BotConfig.dryRun) {
             Logger.log("refresh[dry]", null, null, 0, "simulated")
             markProgress()
@@ -517,9 +517,19 @@ class BotService : AccessibilityService() {
                 press(target.exactCenterX(), target.exactCenterY(), "refresh-top-right") {
                     later(Human.settle() + Human.gap()) {
                         ScreenVision.observe(this) { after ->
-                            val changed = after.getOrNull()?.let { it.describe() != snap?.describe() } ?: false
-                            Logger.log("refresh-verify", null, null, 0, if (changed) "contenu modifié" else "changement non confirmé")
-                            if (changed) { refreshes++; statRefreshes = refreshes; updateNotification() }
+                            val nextSnapshot = after.getOrNull()
+                            val changed = nextSnapshot?.let {
+                                snap == null || it.visualSignature != snap.visualSignature
+                            } ?: false
+                            Logger.log("refresh-verify", null, null, 0, if (changed) "image modifiée" else "changement non confirmé")
+                            if (changed) {
+                                refreshes++
+                                statRefreshes = refreshes
+                                updateNotification()
+                                overlay.vision("ACTUALISATION CONFIRMÉE", nextSnapshot?.describe()?.ifBlank { "Nouveau contenu visuel détecté" } ?: "Image modifiée")
+                            } else {
+                                overlay.vision("ACTUALISATION NON CONFIRMÉE", "L'écran semble identique · nouvelle observation nécessaire")
+                            }
                             tick()
                         }
                     }
