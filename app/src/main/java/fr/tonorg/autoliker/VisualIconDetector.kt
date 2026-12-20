@@ -108,27 +108,35 @@ internal object VisualIconDetector {
      */
     private fun isHeartFilled(bitmap: Bitmap, bounds: Rect): Boolean? {
         if (bounds.width() < 18 || bounds.height() < 18) return null
+        // Plusieurs points au centre du cœur, à l'écart du contour blanc.
         val samples = listOf(
-            0.50f to 0.53f,
-            0.43f to 0.57f,
-            0.57f to 0.57f,
-            0.50f to 0.64f
+            0.50f to 0.48f, 0.42f to 0.53f, 0.58f to 0.53f,
+            0.46f to 0.61f, 0.54f to 0.61f, 0.50f to 0.68f
         )
-        var bright = 0
-        for ((nx, ny) in samples) {
+        val colors = samples.map { (nx, ny) ->
             val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
             val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
-            val color = bitmap.getPixel(x, y)
-            val luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
-            val saturation = max(Color.red(color), max(Color.green(color), Color.blue(color))) -
+            bitmap.getPixel(x, y)
+        }
+        val luminances = colors.map { color ->
+            (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+        }
+        val saturations = colors.map { color ->
+            max(Color.red(color), max(Color.green(color), Color.blue(color))) -
                 min(Color.red(color), min(Color.green(color), Color.blue(color)))
-            if (luminance >= 175 && saturation <= 75) bright++
         }
-        return when {
-            bright >= 2 -> true
-            bright == 0 -> false
-            else -> null
-        }
+        val averageLuma = luminances.average()
+        val lumaSpread = (luminances.maxOrNull() ?: 0) - (luminances.minOrNull() ?: 0)
+        val averageSaturation = saturations.average()
+
+        // Une surface intérieure uniformément claire ou colorée indique un cœur rempli.
+        if (averageLuma >= 175 && lumaSpread <= 65) return true
+        if (averageSaturation >= 90 && lumaSpread <= 65) return true
+
+        // Un intérieur uniformément sombre est cohérent avec le pictogramme en contour.
+        // Les fonds vidéo hétérogènes restent volontairement indéterminés.
+        if (averageLuma <= 85 && lumaSpread <= 45) return false
+        return null
     }
 
     private fun edgeMap(bitmap: Bitmap): BooleanArray {
