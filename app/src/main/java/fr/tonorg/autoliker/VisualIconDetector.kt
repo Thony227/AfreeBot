@@ -106,36 +106,37 @@ internal object VisualIconDetector {
      * Distingue le cœur contour du cœur rempli en échantillonnant son intérieur.
      * Les points sont relatifs au pictogramme détecté, jamais à l'écran.
      */
+    /**
+     * AFree : le cœur orange signifie « déjà aimé » ; le cœur transparent signifie
+     * « pas encore aimé ». On recherche donc la couleur orange dans plusieurs pixels
+     * de l'intérieur, au lieu de supposer qu'un cœur rempli est uniformément clair.
+     *
+     * Si quelques pixels seulement sont orange (fond vidéo, reflet ou compression),
+     * l'état reste indéterminé : aucune bascule ne sera autorisée.
+     */
     private fun isHeartFilled(bitmap: Bitmap, bounds: Rect): Boolean? {
         if (bounds.width() < 18 || bounds.height() < 18) return null
-        // Plusieurs points au centre du cœur, à l'écart du contour blanc.
         val samples = listOf(
-            0.50f to 0.48f, 0.42f to 0.53f, 0.58f to 0.53f,
-            0.46f to 0.61f, 0.54f to 0.61f, 0.50f to 0.68f
+            0.50f to 0.45f, 0.40f to 0.50f, 0.60f to 0.50f,
+            0.44f to 0.60f, 0.56f to 0.60f, 0.50f to 0.68f
         )
-        val colors = samples.map { (nx, ny) ->
+        val hsv = FloatArray(3)
+        var orangePixels = 0
+        for ((nx, ny) in samples) {
             val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
             val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
-            bitmap.getPixel(x, y)
+            Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+            // Large plage orange pour tolérer les variations de luminosité et de compression.
+            if (hsv[0] in 12f..55f && hsv[1] >= 0.42f && hsv[2] >= 0.38f) {
+                orangePixels++
+            }
         }
-        val luminances = colors.map { color ->
-            (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
-        }
-        val saturations = colors.map { color ->
-            max(Color.red(color), max(Color.green(color), Color.blue(color))) -
-                min(Color.red(color), min(Color.green(color), Color.blue(color)))
-        }
-        val averageLuma = luminances.average()
-        val lumaSpread = (luminances.maxOrNull() ?: 0) - (luminances.minOrNull() ?: 0)
-        val averageSaturation = saturations.average()
 
-        // Une surface intérieure uniformément claire ou colorée indique un cœur rempli.
-        if (averageLuma >= 175 && lumaSpread <= 65) return true
-        if (averageSaturation >= 90 && lumaSpread <= 65) return true
-
-        // Un intérieur uniformément sombre est cohérent avec le pictogramme en contour.
-        // Les fonds vidéo hétérogènes restent volontairement indéterminés.
-        if (averageLuma <= 85 && lumaSpread <= 45) return false
+        // Une majorité d'échantillons orange confirme l'état aimé.
+        if (orangePixels >= 3) return true
+        // Aucun échantillon orange : cohérent avec le pictogramme transparent/non aimé.
+        // Un ou deux pixels orange sont ambigus (contenu vidéo visible à travers le cœur).
+        if (orangePixels == 0) return false
         return null
     }
 
