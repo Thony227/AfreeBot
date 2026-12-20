@@ -31,14 +31,11 @@ android {
     }
 
     testOptions {
-        // Les classes android.* du SDK sont des stubs : on ne les appelle pas dans les tests JVM,
-        // mais ce réglage évite toute exception "Stub!" si un appel indirect survient.
         unitTests.isReturnDefaultValues = true
     }
 }
 
 dependencies {
-    // Aucune dépendance d'exécution : SDK Android + kotlin-stdlib (ajoutée par le plugin Kotlin).
-    // JUnit n'est utilisé que pour les tests unitaires JVM (non embarqué dans l'APK).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }
