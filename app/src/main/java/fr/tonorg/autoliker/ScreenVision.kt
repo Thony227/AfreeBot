@@ -10,6 +10,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.Executors
 
 /**
  * Capture et OCR de l'écran courant. Les rectangles sont exprimés dans le repère
@@ -34,6 +35,7 @@ data class VisionSnapshot(
 
 object ScreenVision {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val visionExecutor by lazy { Executors.newSingleThreadExecutor() }
 
     /**
      * Capture via AccessibilityService.takeScreenshot (Android 11+), puis OCR et reconnaissance
@@ -66,12 +68,17 @@ object ScreenVision {
                     }
                     recognizer.process(InputImage.fromBitmap(bitmap, 0))
                         .addOnSuccessListener { text ->
-                            try {
-                                callback(Result.success(toSnapshot(bitmap, text)))
-                            } catch (error: Exception) {
-                                callback(Result.failure(error))
-                            } finally {
-                                bitmap.recycle()
+                            // Le calcul des contours peut être coûteux sur un A21s : il ne doit
+                            // pas bloquer le thread UI/accessibilité.
+                            visionExecutor.execute {
+                                val snapshotResult = try {
+                                    Result.success(toSnapshot(bitmap, text))
+                                } catch (error: Exception) {
+                                    Result.failure(error)
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                                service.mainExecutor.execute { callback(snapshotResult) }
                             }
                         }
                         .addOnFailureListener { error ->
