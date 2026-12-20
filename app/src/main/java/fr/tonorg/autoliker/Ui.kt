@@ -199,24 +199,39 @@ fun AccessibilityService.findRefreshControlRect(): Rect? {
     val root = rootInActiveWindow ?: return null
     try {
         val (sw, sh) = screenSize()
-        var labelled: Rect? = null
-        var icon: Rect? = null
-        var best = Double.MAX_VALUE
+        val labelled = ArrayList<Rect>()
+        val semanticIcons = ArrayList<Rect>()
+        val minSide = (resources.displayMetrics.density * 24f).toInt().coerceAtLeast(24)
+        val maxSide = (resources.displayMetrics.density * 76f).toInt().coerceAtLeast(76)
         walk(root, 0, IntArray(1)) { node ->
             if (!node.isVisibleToUser) return@walk
             val r = rect(node)
             if (r.isEmpty || r.centerX() < sw * 0.68f || r.centerY() > sh * 0.28f) return@walk
             val label = textOf(node)
             if (listOf("actualiser", "rafraîchir", "refresh", "reload").any { label.contains(it) }) {
-                labelled = Rect(r); return@walk
+                labelled.add(Rect(r))
+                return@walk
             }
-            if (!node.isClickable || r.width() > sw * 0.18f || r.height() > sh * 0.12f) return@walk
-            val score = r.width().toDouble() * r.height().toDouble() +
-                (sw - r.centerX()).toDouble().let { it * it * 0.08 }
-            if (score < best) { best = score; icon = Rect(r) }
+            val ratio = r.width().toFloat() / r.height().coerceAtLeast(1)
+            if (!node.isClickable || r.width() !in minSide..maxSide ||
+                r.height() !in minSide..maxSide || ratio !in 0.72f..1.38f) return@walk
+            val className = node.className?.toString().orEmpty()
+            // Un bouton image est un indice sémantique nettement plus fiable qu'un simple
+            // conteneur cliquable (avatar, menu ou panneau latéral).
+            if (className.contains("ImageButton", true) ||
+                className.contains("IconButton", true) ||
+                className.contains("ImageView", true)) {
+                semanticIcons.add(Rect(r))
+            }
         }
-        return labelled ?: icon
-    } finally { recycleCompat(root) }
+        if (labelled.size == 1) return labelled.first()
+        if (labelled.size > 1) return null
+        // Ne clique que si l'arbre expose un seul bouton-image plausible dans cette zone.
+        val unique = semanticIcons.distinctBy { "${it.left},${it.top},${it.right},${it.bottom}" }
+        return unique.singleOrNull()
+    } finally {
+        recycleCompat(root)
+    }
 }
 
 /**
