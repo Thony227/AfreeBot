@@ -17,7 +17,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // CI signs this optimized test build with the standard debug key.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
