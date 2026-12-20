@@ -435,7 +435,15 @@ class BotService : AccessibilityService() {
 
     private fun actAfterObservation(snapshot: VisionSnapshot?) {
         if (BotConfig.paused) { idleTick(); return }
-        if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
+        if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+            if (isEndOfFeed(snapshot)) {
+                Logger.log("feed-end", null, null, 0, "message de fin de fil détecté par OCR")
+                overlay.vision("FIN DU FIL DÉTECTÉ", "Recherche de la commande d'actualisation")
+                refreshFeed()
+                return
+            }
+            if (checkStuck()) return
+        }
         val (sw, sh) = screenSize()
         val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
         if (!Human.likes()) {
@@ -459,6 +467,28 @@ class BotService : AccessibilityService() {
                 overlay.message("Like non identifié · aucune action")
                 next(sw, sh, slip == Slip.BACK)
             }
+        }
+    }
+
+    /** Détecte quelques messages explicites de fin de fil, sans se fier à des coordonnées fixes. */
+    private fun isEndOfFeed(snapshot: VisionSnapshot?): Boolean {
+        if (snapshot == null) return false
+        val endPhrases = listOf(
+            "aucune vidéo disponible",
+            "plus de vidéos",
+            "pas d'autres vidéos",
+            "no more videos",
+            "you're all caught up",
+            "you are all caught up",
+            "you're up to date"
+        )
+        return snapshot.lines.any { line ->
+            val text = line.value.lowercase().replace('’', '\'')
+            val centerY = (line.top + line.bottom) / 2f
+            val centerX = (line.left + line.right) / 2f
+            centerY in (snapshot.height * 0.18f)..(snapshot.height * 0.84f) &&
+                centerX in (snapshot.width * 0.12f)..(snapshot.width * 0.88f) &&
+                endPhrases.any { text.contains(it) }
         }
     }
 
