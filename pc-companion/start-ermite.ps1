@@ -19,9 +19,11 @@ if (-not (Get-NetFirewallRule -DisplayName "Ermite Kyubi Discovery" -ErrorAction
     New-NetFirewallRule -DisplayName "Ermite Kyubi Discovery" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 9933 -Profile Private | Out-Null
 }
 
-$LlamaArgs = "serve -hf $Model --host 127.0.0.1 --port 9931 -c 4096"
+$LlamaArgs = "serve -hf $Model --host 127.0.0.1 --port 9931 -c 4096 --n-gpu-layers 0"
 Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoExit", "-Command", "llama $LlamaArgs")
 
 Write-Host "Starting Ermite Kyubi local vision API on port 9932..."
-Write-Host "The first model launch downloads about 5.7 GB. Keep this PC and phone on the same private Wi-Fi."
+Write-Host "The first model launch downloads about 5.7 GB. This is CPU inference; expect slow responses." -ForegroundColor Yellow
+Write-Host "ByteDance warns that GGUF quantized accuracy is not guaranteed. Do not enable automatic actions based only on this model." -ForegroundColor Yellow
+Write-Host "Keep this PC and phone on the same private Wi-Fi."
 python -m uvicorn server:app --host 0.0.0.0 --port 9932
