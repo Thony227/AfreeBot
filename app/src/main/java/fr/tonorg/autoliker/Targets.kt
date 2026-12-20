@@ -1,9 +1,9 @@
 package fr.tonorg.autoliker
 
 /**
- * Toutes les constantes de ciblage de l'application AFree, au même endroit.
+ * Indices sémantiques et limites de sécurité pour le ciblage adaptatif de l'application AFree.
  *
- * C'est LE fichier à ajuster : le reste du code n'a pas à être modifié.
+ * Les coordonnées ne sont jamais stockées ici : chaque contrôle est retrouvé dans l'arbre courant.
  *
  * ## Procédure de découverte des viewId (service déjà activé)
  *
@@ -71,18 +71,6 @@ object Targets {
         "retirer",
         "aimé",
     )
-
-    /** Barre d'onglets Shorts / Vidéos / Chaînes (capture 1080x2400 : y = 2050). */
-    const val TAB_Y_FRACTION = 0.854
-    const val TAB_SHORTS_X_FRACTION = 0.167
-    const val TAB_VIDEOS_X_FRACTION = 0.5
-
-    /**
-     * Onglet VIDÉOS : positions (fraction de la hauteur) du centre des vignettes à ouvrir ;
-     * l'une d'elles est choisie au hasard. Mesuré : cartes centrées vers y = 430 et y = 1215.
-     */
-    val VIDEO_CARD_Y_FRACTIONS: DoubleArray = doubleArrayOf(0.18, 0.51)
-    const val VIDEO_CARD_X_FRACTION = 0.5
 
     /** Taille plausible (en pixels, largeur ET hauteur) d'un nœud candidat au bouton like. */
     const val MIN_NODE_PX = 40
