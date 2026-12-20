@@ -73,9 +73,20 @@ internal object VisualIconDetector {
                         if (hasEdgeNear(edges, bitmap.width, bitmap.height, px, py, 1)) matched++
                     }
                     val recall = matched.toFloat() / template.size
-                    if (recall > bestScore) {
-                        bestScore = recall
-                        best = Rect(x, y, x + size, y + size)
+                    if (recall > bestScore && recall >= 0.72f) {
+                        // Écarte les patches vidéo très texturés : un vrai pictogramme doit
+                        // correspondre au gabarit sans être noyé dans des contours parasites.
+                        var localEdges = 0
+                        for (py in y until y + size) for (px in x until x + size) {
+                            if (edges[py * bitmap.width + px]) localEdges++
+                        }
+                        val expectedEdges = template.size * size / TEMPLATE_SIZE * 1.8f
+                        val precision = min(1f, expectedEdges / max(1f, localEdges.toFloat()))
+                        val score = recall * precision
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = Rect(x, y, x + size, y + size)
+                        }
                     }
                     x += stepX
                 }
