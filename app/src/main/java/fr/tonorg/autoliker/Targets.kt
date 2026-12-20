@@ -26,10 +26,8 @@ package fr.tonorg.autoliker
  *    `content-desc="..."` et `bounds="[x1,y1][x2,y2]"`.
  * 5. Recopiez les `resource-id` du bouton (ex. `com.arround.afree:id/xxx`) dans [LIKE_VIEW_IDS],
  *    et les `text` / `content-desc` (en minuscules) dans [LIKE_LABELS].
- * 6. Calculez la position de repli : récupérez la taille d'écran avec `adb shell wm size`
- *    (ex. 1080x2400), puis prenez le centre des `bounds` du bouton :
- *      FALLBACK_X_FRACTION = ((x1 + x2) / 2) / largeur
- *      FALLBACK_Y_FRACTION = ((y1 + y2) / 2) / hauteur
+ * 6. Ne mémorisez pas les coordonnées du bouton : le bot doit retrouver un contrôle cliquable
+ *    dans l'arbre d'accessibilité courant. Si aucun contrôle fiable n'est exposé, il s'abstient.
  * 7. Relevez aussi le libellé / l'état du bouton une fois la vidéo likée (nouveau `content-desc`,
  *    `selected="true"` ou `checked="true"`) et ajoutez-le à [LIKED_HINTS] : c'est ce qui évite de
  *    "dé-liker" une vidéo déjà likée.
