@@ -54,6 +54,7 @@ internal class GpaGuiDetector private constructor(
     }
 
     private val environment = OrtEnvironment.getEnvironment()
+    private val sessionOptions: SessionOptions
     private val session: OrtSession
     private val inputName: String
     private val closed = AtomicBoolean(false)
@@ -67,13 +68,12 @@ internal class GpaGuiDetector private constructor(
         }
         require(modelFile.length() > 50_000_000L) { "GPA ONNX model is incomplete" }
 
-        val options = SessionOptions().apply {
+        sessionOptions = SessionOptions().apply {
             setIntraOpNumThreads(4)
             setInterOpNumThreads(1)
             setOptimizationLevel(SessionOptions.OptLevel.ALL_OPT)
         }
-        session = environment.createSession(modelFile.absolutePath, options)
-        options.close()
+        session = environment.createSession(modelFile.absolutePath, sessionOptions)
         inputName = session.inputNames.firstOrNull()
             ?: error("GPA model has no input tensor")
     }
@@ -163,6 +163,9 @@ internal class GpaGuiDetector private constructor(
     }
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) session.close()
+        if (closed.compareAndSet(false, true)) {
+            session.close()
+            sessionOptions.close()
+        }
     }
 }
