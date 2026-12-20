@@ -80,7 +80,7 @@ internal object VisualIconDetector {
                         for (py in y until y + size) for (px in x until x + size) {
                             if (edges[py * bitmap.width + px]) localEdges++
                         }
-                        val expectedEdges = template.size * size / TEMPLATE_SIZE * 1.8f
+                        val expectedEdges = template.size * size / TEMPLATE_SIZE * 1.15f
                         val precision = min(1f, expectedEdges / max(1f, localEdges.toFloat()))
                         val score = recall * precision
                         if (score > bestScore) {
@@ -184,7 +184,17 @@ internal object VisualIconDetector {
         bitmap.getPixels(pixels, 0, TEMPLATE_SIZE, 0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE)
         val points = ArrayList<Pair<Int, Int>>()
         for (y in 1 until TEMPLATE_SIZE - 1) for (x in 1 until TEMPLATE_SIZE - 1) {
-            if (Color.alpha(pixels[y * TEMPLATE_SIZE + x]) > 100) points.add(x to y)
+            val current = Color.alpha(pixels[y * TEMPLATE_SIZE + x]) > 100
+            if (!current) continue
+            // Ne conserve que le contour du gabarit : comparer toute l'épaisseur du trait
+            // aux contours Sobel de l'écran pénaliserait artificiellement les vrais pictogrammes.
+            val boundary = !(
+                Color.alpha(pixels[y * TEMPLATE_SIZE + x - 1]) > 100 &&
+                Color.alpha(pixels[y * TEMPLATE_SIZE + x + 1]) > 100 &&
+                Color.alpha(pixels[(y - 1) * TEMPLATE_SIZE + x]) > 100 &&
+                Color.alpha(pixels[(y + 1) * TEMPLATE_SIZE + x]) > 100
+            )
+            if (boundary) points.add(x to y)
         }
         bitmap.recycle()
         return points
