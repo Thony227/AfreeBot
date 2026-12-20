@@ -516,14 +516,19 @@ class BotService : AccessibilityService() {
                 (likedHints.any { label.contains(it) } || likeHints.any { label.contains(it) })
         } ?: return null
         val label = candidate.value.lowercase()
-        return if (likedHints.any { label.contains(it) }) {
+        if (likedHints.any { label.contains(it) }) {
             Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
-            LikeTarget.AlreadyLiked
-        } else {
-            val r = android.graphics.Rect(candidate.left, candidate.top, candidate.right, candidate.bottom)
-            Logger.log("vision-like", r.exactCenterX(), r.exactCenterY(), 0, "libellé Like identifié par OCR")
-            LikeTarget.Found(r, "ocr-label")
+            return LikeTarget.AlreadyLiked
         }
+        val clickable = findClickableRectContaining(
+            (candidate.left + candidate.right) / 2,
+            (candidate.top + candidate.bottom) / 2
+        ) ?: run {
+            Logger.log("vision-like", null, null, 0, "libellé OCR sans contrôle cliquable associé")
+            return null
+        }
+        Logger.log("vision-like", clickable.exactCenterX(), clickable.exactCenterY(), 0, "indice OCR associé à un contrôle cliquable")
+        return LikeTarget.Found(clickable, "ocr+clickable")
     }
 
     /**
@@ -579,11 +584,16 @@ class BotService : AccessibilityService() {
                     return@observe
                 }
                 val snap = result.getOrNull()
-                val ocrRect = snap?.lines?.firstOrNull {
-                    (it.value.contains("actualiser", true) || it.value.contains("refresh", true)) &&
+                val ocrHint = snap?.lines?.firstOrNull {
+                    (it.value.contains("actualiser", true) || it.value.contains("rafraîchir", true) ||
+                        it.value.contains("refresh", true) || it.value.contains("reload", true)) &&
                     it.left > snap.width * 0.68 && it.top < snap.height * 0.28
-                }?.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
-                val target = ocrRect ?: findRefreshControlRect()
+                }
+                // L'OCR indique où chercher, mais son rectangle de texte n'est jamais cliqué.
+                val ocrTarget = ocrHint?.let {
+                    findClickableRectContaining((it.left + it.right) / 2, (it.top + it.bottom) / 2)
+                }
+                val target = ocrTarget ?: findRefreshControlRect()
                 if (target == null) {
                     snap?.previewBitmap?.recycle()
                     Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
