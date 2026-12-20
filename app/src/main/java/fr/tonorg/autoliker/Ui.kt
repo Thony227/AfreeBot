@@ -257,17 +257,18 @@ fun AccessibilityService.findRefreshControlRect(): Rect? {
                 clickableBounds(node)?.let { labelled.add(it) }
                 return@walk
             }
-            val ratio = r.width().toFloat() / r.height().coerceAtLeast(1)
-            if (!node.isClickable || r.width() !in minSide..maxSide ||
-                r.height() !in minSide..maxSide || ratio !in 0.72f..1.38f) return@walk
             val className = node.className?.toString().orEmpty()
-            // Un bouton image est un indice sémantique nettement plus fiable qu'un simple
-            // conteneur cliquable (avatar, menu ou panneau latéral).
-            if (className.contains("ImageButton", true) ||
-                className.contains("IconButton", true) ||
-                className.contains("ImageView", true)) {
-                semanticIcons.add(Rect(r))
-            }
+            // Un ImageView peut être enfant d'un bouton cliquable : on récupère son vrai parent
+            // interactif, puis on valide la géométrie de ce contrôle plutôt que celle de l'image.
+            if (!className.contains("ImageButton", true) &&
+                !className.contains("IconButton", true) &&
+                !className.contains("ImageView", true)) return@walk
+            val control = clickableBounds(node) ?: return@walk
+            val ratio = control.width().toFloat() / control.height().coerceAtLeast(1)
+            if (control.width() !in minSide..maxSide ||
+                control.height() !in minSide..maxSide || ratio !in 0.72f..1.38f) return@walk
+            // Un bouton image unique dans la zone haute droite est un indice sémantique.
+            semanticIcons.add(control)
         }
         if (labelled.size == 1) return labelled.first()
         if (labelled.size > 1) return null
