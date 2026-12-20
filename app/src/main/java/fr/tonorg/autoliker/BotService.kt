@@ -370,24 +370,37 @@ class BotService : AccessibilityService() {
         later(Human.watch()) { act() }
     }
 
-    /** Appuie sur l'onglet Shorts ou Vidéos (sans effet s'il est déjà sélectionné). */
+    /** Sélectionne l'onglet demandé en lisant son libellé et son contrôle cliquable actuel. */
     private fun selectTab() {
-        val (sw, sh) = screenSize()
-        val xFrac = if (BotConfig.mode == BotConfig.MODE_VIDEOS) Targets.TAB_VIDEOS_X_FRACTION else Targets.TAB_SHORTS_X_FRACTION
+        val labels = if (BotConfig.mode == BotConfig.MODE_VIDEOS) {
+            listOf("vidéos", "videos", "video")
+        } else {
+            listOf("shorts")
+        }
+        val target = findClickableLabelRect(labels)
+        if (target == null) {
+            Logger.log("tab", null, null, 0, "onglet non identifié dans l'arbre d'accessibilité ; aucun appui")
+            overlay.message("Onglet non identifié · observation en attente")
+            later(Human.settle() + Human.gap()) { tick() }
+            return
+        }
         needTab = false
-        press((sw * xFrac).toFloat(), (sh * Targets.TAB_Y_FRACTION).toFloat(), "tab") {
+        press(target.exactCenterX(), target.exactCenterY(), "tab:accessibility") {
             later(Human.settle()) { tick() }
         }
     }
 
-    /** Mode Vidéos : ouvre une vignette du fil. */
+    /** Mode Vidéos : choisit une vignette parmi les grands contrôles cliquables détectés. */
     private fun openCard() {
-        val (sw, sh) = screenSize()
-        val ys = Targets.VIDEO_CARD_Y_FRACTIONS
-        val i = Human.uniform(0.0, ys.size.toDouble()).toInt().coerceIn(0, ys.size - 1)
-        val x = (sw * (Targets.VIDEO_CARD_X_FRACTION + Human.jitter(0.12))).toFloat()
-        val y = (sh * ys[i]).toFloat()
-        press(x, y, "open-video") {
+        val cards = findVideoCardRects()
+        if (cards.isEmpty()) {
+            Logger.log("open-video", null, null, 0, "aucune vignette cliquable identifiée ; aucun appui")
+            overlay.message("Vignette non identifiée · observation en attente")
+            later(Human.settle() + Human.gap()) { tick() }
+            return
+        }
+        val target = cards[Human.uniform(0.0, cards.size.toDouble()).toInt().coerceIn(0, cards.lastIndex)]
+        press(target.exactCenterX(), target.exactCenterY(), "open-video:accessibility") {
             inPlayer = true
             later(Human.settle()) { tick() }
         }
