@@ -473,7 +473,7 @@ class MainActivity : Activity() {
             val msg = if (isServiceEnabled()) {
                 "Le service démarre, réessayez dans quelques secondes"
             } else {
-                "Activez d'abord le service d'accessibilité AutoLiker"
+                "Activez d'abord le service d'accessibilité Ermite Kyubi"
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             if (!isServiceEnabled()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -543,7 +543,7 @@ class MainActivity : Activity() {
             else -> "En cours : ${BotService.statState}"
         }
         statusHint.text = when {
-            !connected -> "Activez AutoLiker dans les réglages d'accessibilité."
+            !connected -> "Activez Ermite Kyubi dans les réglages d'accessibilité."
             !started -> "Choisissez Shorts ou Vidéos, puis Commencer : AFree s'ouvre et le bot démarre."
             BotConfig.dryRun -> "Mode simulation : rien n'est touché, tout est journalisé."
             else -> "Ne touchez pas l'écran pendant que le bot travaille."
