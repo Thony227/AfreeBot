@@ -421,7 +421,7 @@ class BotService : AccessibilityService() {
             if (!started) return@observe
             val snapshot = result.getOrNull()
             if (snapshot != null) {
-                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height}: ${snapshot.describe()}")
+                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature}: ${snapshot.describe()}")
                 overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" })
                 overlay.message("Observation terminée · ${snapshot.lines.size} lignes")
             } else {
@@ -429,11 +429,11 @@ class BotService : AccessibilityService() {
                 overlay.vision("VISION INDISPONIBLE", "Capture OCR impossible · ciblage accessibilité uniquement")
                 overlay.message("Vision indisponible · accessibilité")
             }
-            actAfterObservation()
+            actAfterObservation(snapshot)
         }
     }
 
-    private fun actAfterObservation() {
+    private fun actAfterObservation(snapshot: VisionSnapshot?) {
         if (BotConfig.paused) { idleTick(); return }
         if (BotConfig.mode == BotConfig.MODE_SHORTS && checkStuck()) return
         val (sw, sh) = screenSize()
@@ -443,7 +443,12 @@ class BotService : AccessibilityService() {
             next(sw, sh, slip == Slip.BACK)
             return
         }
-        when (val target = findLikeTarget()) {
+        val accessibilityTarget = findLikeTarget()
+        val visualTarget = if (accessibilityTarget is LikeTarget.NotFound && snapshot != null) {
+            findVisualLikeTarget(snapshot)
+        } else null
+        val target = visualTarget ?: accessibilityTarget
+        when (target) {
             is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
             is LikeTarget.Found -> {
                 val r = target.rect
@@ -454,6 +459,34 @@ class BotService : AccessibilityService() {
                 overlay.message("Like non identifié · aucune action")
                 next(sw, sh, slip == Slip.BACK)
             }
+        }
+    }
+
+    /**
+     * Complément OCR prudent : ne retient qu'un libellé explicite du bouton Like dans la colonne
+     * droite, à l'emplacement courant. L'OCR ne fournit jamais de coordonnées mémorisées.
+     */
+    private fun findVisualLikeTarget(snapshot: VisionSnapshot): LikeTarget? {
+        val likedHints = Targets.LIKED_HINTS
+        val likeHints = Targets.LIKE_LABELS
+        val candidate = snapshot.lines.firstOrNull { line ->
+            val label = line.value.lowercase()
+            val r = android.graphics.Rect(line.left, line.top, line.right, line.bottom)
+            val rightSide = r.centerX() > snapshot.width * 0.68f
+            val inVideoArea = r.centerY() in (snapshot.height * 0.15f).toInt()..(snapshot.height * 0.88f).toInt()
+            val plausibleSize = r.width() in 8..(snapshot.width * 0.28f).toInt() &&
+                r.height() in 8..(snapshot.height * 0.10f).toInt()
+            rightSide && inVideoArea && plausibleSize &&
+                (likedHints.any { label.contains(it) } || likeHints.any { label.contains(it) })
+        } ?: return null
+        val label = candidate.value.lowercase()
+        return if (likedHints.any { label.contains(it) }) {
+            Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
+            LikeTarget.AlreadyLiked
+        } else {
+            val r = android.graphics.Rect(candidate.left, candidate.top, candidate.right, candidate.bottom)
+            Logger.log("vision-like", r.exactCenterX(), r.exactCenterY(), 0, "libellé Like identifié par OCR")
+            LikeTarget.Found(r, "ocr-label")
         }
     }
 
