@@ -475,7 +475,7 @@ class BotService : AccessibilityService() {
                     // A slow CPU-side model may answer after the feed has moved on.
                     // Keep stale diagnostics in the log, but do not present them as current eyes.
                     val isFreshFrame = System.currentTimeMillis() - snapshot.capturedAt < 12_000L
-                    if (started) result.onSuccess { observation ->
+                    if (started) result.onSuccess { observation: PcVisionObservation ->
                         Logger.log(
                             "pc-vision", null, null, 0,
                             "scene=${observation.scene} feedEnd=${observation.feedEnd} " +
