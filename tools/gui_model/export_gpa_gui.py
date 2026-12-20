@@ -45,6 +45,42 @@ def main() -> None:
     names = model.names
     if isinstance(names, list):
         names = {str(index): name for index, name in enumerate(names)}
+    else:
+        names = {str(key): value for key, value in names.items()}
+
+    # Run a qualitative reference inference on the example screenshot published
+    # with this checkpoint. This validates the model path, not AFree-specific accuracy.
+    reference_image = hf_hub_download(
+        repo_id=REPO_ID,
+        filename="images/example_input.png",
+    )
+    reference_result = model.predict(
+        source=reference_image,
+        conf=0.05,
+        imgsz=IMAGE_SIZE,
+        save=True,
+        project=str(OUT),
+        name="reference-example",
+        exist_ok=True,
+        verbose=False,
+    )[0]
+    reference_boxes = reference_result.boxes
+    reference_detections = []
+    if reference_boxes is not None:
+        xyxy = reference_boxes.xyxy.cpu().tolist()
+        scores = reference_boxes.conf.cpu().tolist()
+        classes = reference_boxes.cls.cpu().tolist()
+        for box, score, class_id in zip(xyxy, scores, classes):
+            reference_detections.append({
+                "box": [round(value, 2) for value in box],
+                "confidence": round(float(score), 4),
+                "class_id": int(class_id),
+                "class_name": names.get(str(int(class_id)), "unknown"),
+            })
+    (OUT / "reference-detections.json").write_text(
+        json.dumps(reference_detections, indent=2, ensure_ascii=False) + "\\n",
+        encoding="utf-8",
+    )
 
     exported = Path(
         model.export(
@@ -92,6 +128,8 @@ def main() -> None:
         "precision": "FP32",
         "quantized": False,
         "class_names": names,
+        "reference_image": "Salesforce/GPA-GUI-Detector/images/example_input.png",
+        "reference_detection_count": len(reference_detections),
         "checkpoint_bytes": checkpoint.stat().st_size,
         "onnx_bytes": destination.stat().st_size,
         "onnx_sha256": sha256(destination),
