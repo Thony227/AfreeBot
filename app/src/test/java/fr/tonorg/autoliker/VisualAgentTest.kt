@@ -30,15 +30,15 @@ class VisualAgentTest {
             listOf(VisibleControl("button", FrameBounds(90, 90, 150, 150), true))
         )
         assertEquals(AgentIntent.LIKE, decision.intent)
-        assertEquals(android.graphics.Rect(90, 90, 150, 150), decision.target)
+        assertEquals(FrameBounds(90, 90, 150, 150), decision.target)
     }
 
     @Test
     fun refusesToLikeWhenVisualAndAccessibilityStatesConflict() {
         val decision = VisualAgent.decide(
             SceneKind.SHORTS_FEED,
-            listOf(VisualIconCandidate(VisualIconKind.HEART, android.graphics.Rect(100, 100, 140, 140), 0.91f, false)),
-            listOf(VisibleControl("button", android.graphics.Rect(90, 90, 150, 150), true, selected = true))
+            listOf(VisualIconCandidate(VisualIconKind.HEART, FrameBounds(100, 100, 140, 140), 0.91f, false)),
+            listOf(VisibleControl("button", FrameBounds(90, 90, 150, 150), true, selected = true))
         )
         assertEquals(AgentIntent.ABSTAIN, decision.intent)
     }
@@ -47,8 +47,8 @@ class VisualAgentTest {
     fun refusesToActOnAnIconInAnUnknownScene() {
         val decision = VisualAgent.decide(
             SceneKind.UNKNOWN,
-            listOf(VisualIconCandidate(VisualIconKind.HEART, android.graphics.Rect(100, 100, 140, 140), 0.91f, false)),
-            listOf(VisibleControl("button", android.graphics.Rect(90, 90, 150, 150), true))
+            listOf(VisualIconCandidate(VisualIconKind.HEART, FrameBounds(100, 100, 140, 140), 0.91f, false)),
+            listOf(VisibleControl("button", FrameBounds(90, 90, 150, 150), true))
         )
         assertEquals(AgentIntent.ABSTAIN, decision.intent)
     }
