@@ -428,8 +428,13 @@ class BotService : AccessibilityService() {
             val snapshot = result.getOrNull()
             if (snapshot != null) {
                 Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature} icons=${snapshot.iconCandidates.joinToString { "${it.kind}:${"%.2f".format(it.confidence)}" }}: ${snapshot.describe()}")
-                overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" }, snapshot.previewBitmap)
-                overlay.message("Observation terminée · ${snapshot.lines.size} lignes")
+                val visualHints = snapshot.iconCandidates.joinToString { "${it.kind} ${(it.confidence * 100).toInt()}%" }
+                val visionDetail = listOf(
+                    snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" },
+                    visualHints
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                overlay.vision("YEUX ACTIFS", visionDetail, snapshot.previewBitmap)
+                overlay.message("Observation terminée · ${snapshot.lines.size} lignes · ${snapshot.iconCandidates.size} icônes")
             } else {
                 Logger.log("vision", null, null, 0, "capture/OCR indisponible")
                 overlay.vision("VISION INDISPONIBLE", "Capture OCR impossible · ciblage accessibilité uniquement")
