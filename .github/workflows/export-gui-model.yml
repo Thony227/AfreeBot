@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/export-gui-model.yml"
       - "tools/gui_model/**"
+      - "app/**"
 
 jobs:
   export:
@@ -28,12 +29,26 @@ jobs:
       - name: Download and export the full GPA-GUI-Detector checkpoint
         run: python tools/gui_model/export_gpa_gui.py
 
-      - name: Upload ONNX model and metadata
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Bundle the validated full-precision detector
+        run: |
+          mkdir -p app/src/main/assets/models
+          cp build/gui-model/gpa-gui-detector.onnx app/src/main/assets/models/gpa-gui-detector.onnx
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Upload ONNX model and Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: gpa-gui-detector-onnx
+          name: gpa-gui-detector-android-package
           path: |
             build/gui-model/gpa-gui-detector.onnx
             build/gui-model/model-metadata.json
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
