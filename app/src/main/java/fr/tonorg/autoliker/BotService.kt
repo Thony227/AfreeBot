@@ -468,6 +468,20 @@ class BotService : AccessibilityService() {
         if (BotConfig.paused) { idleTick(); return }
         if (snapshot != null) {
             val currentControls = captureVisibleControls()
+            // PC companion receives this exact full frame asynchronously for diagnostics only.
+            // Its model output is never used to authorize a tap or gesture.
+            CompanionVisionClient.observe(snapshot, currentControls) { observation ->
+                handler.post {
+                    if (started && observation != null) {
+                        Logger.log(
+                            "pc-vision", null, null, 0,
+                            "scene=${observation.scene} feedEnd=${observation.feedEnd} " +
+                                "elements=${observation.elements} note=${observation.modelNote}"
+                        )
+                        overlay.message("Vision PC · ${observation.scene} · ${observation.elements.size} éléments")
+                    }
+                }
+            }
             val decision = VisualAgent.decide(snapshot, currentControls)
             Logger.log(
                 "agent-decision", null, null, 0,
