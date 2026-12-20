@@ -470,18 +470,21 @@ class BotService : AccessibilityService() {
             val currentControls = captureVisibleControls()
             // PC companion receives this exact full frame asynchronously for diagnostics only.
             // Its model output is never used to authorize a tap or gesture.
-            CompanionVisionClient.observe(snapshot, currentControls) { observation ->
+            CompanionVisionClient.observe(snapshot, currentControls) { result ->
                 handler.post {
                     // A slow CPU-side model may answer after the feed has moved on.
                     // Keep stale diagnostics in the log, but do not present them as current eyes.
                     val isFreshFrame = System.currentTimeMillis() - snapshot.capturedAt < 12_000L
-                    if (started && observation != null) {
+                    if (started) result.onSuccess { observation ->
                         Logger.log(
                             "pc-vision", null, null, 0,
                             "scene=${observation.scene} feedEnd=${observation.feedEnd} " +
                                 "elements=${observation.elements} note=${observation.modelNote}"
                         )
                         if (isFreshFrame) overlay.message("Vision PC · ${observation.scene} · ${observation.elements.size} éléments")
+                    }.onFailure { error ->
+                        Logger.log("pc-vision-error", null, null, 0, error.message ?: "Échec compagnon PC")
+                        if (isFreshFrame) overlay.message("PC vision indisponible · ${error.message?.take(90) ?: "erreur"}")
                     }
                 }
             }
