@@ -427,7 +427,7 @@ class BotService : AccessibilityService() {
             }
             val snapshot = result.getOrNull()
             if (snapshot != null) {
-                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature}: ${snapshot.describe()}")
+                Logger.log("vision", null, null, 0, "OCR ${snapshot.width}x${snapshot.height} signature=${snapshot.visualSignature} icons=${snapshot.iconCandidates.joinToString { "${it.kind}:${"%.2f".format(it.confidence)}" }}: ${snapshot.describe()}")
                 overlay.vision("YEUX ACTIFS", snapshot.describe().ifBlank { "Aucun texte détecté · image analysée" }, snapshot.previewBitmap)
                 overlay.message("Observation terminée · ${snapshot.lines.size} lignes")
             } else {
@@ -514,21 +514,42 @@ class BotService : AccessibilityService() {
                 r.height() in 8..(snapshot.height * 0.10f).toInt()
             rightSide && inVideoArea && plausibleSize &&
                 (likedHints.any { label.contains(it) } || likeHints.any { label.contains(it) })
-        } ?: return null
-        val label = candidate.value.lowercase()
-        if (likedHints.any { label.contains(it) }) {
-            Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
-            return LikeTarget.AlreadyLiked
         }
-        val clickable = findClickableRectContaining(
-            (candidate.left + candidate.right) / 2,
-            (candidate.top + candidate.bottom) / 2
-        ) ?: run {
+        if (candidate != null) {
+            val label = candidate.value.lowercase()
+            if (likedHints.any { label.contains(it) }) {
+                Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
+                return LikeTarget.AlreadyLiked
+            }
+            val clickable = findClickableRectContaining(
+                (candidate.left + candidate.right) / 2,
+                (candidate.top + candidate.bottom) / 2
+            )
+            if (clickable != null) {
+                Logger.log("vision-like", clickable.exactCenterX(), clickable.exactCenterY(), 0, "indice OCR associé à un contrôle cliquable")
+                return LikeTarget.Found(clickable, "ocr+clickable")
+            }
             Logger.log("vision-like", null, null, 0, "libellé OCR sans contrôle cliquable associé")
-            return null
         }
-        Logger.log("vision-like", clickable.exactCenterX(), clickable.exactCenterY(), 0, "indice OCR associé à un contrôle cliquable")
-        return LikeTarget.Found(clickable, "ocr+clickable")
+
+        // La forme du cœur est reconnue visuellement, mais elle ne suffit pas à connaître son
+        // état (aimé ou non aimé). On la journalise sans basculer aveuglément le Like.
+        snapshot.iconCandidates.filter { it.kind == VisualIconKind.HEART }.forEach {
+            Logger.log("vision-heart", it.bounds.exactCenterX(), it.bounds.exactCenterY(), 0,
+                "forme cœur détectée confidence=${"%.2f".format(it.confidence)} ; état aimé inconnu, aucune bascule")
+        }
+        return null
+    }
+
+    /** Associe une icône visuelle à un contrôle cliquable proche, sans utiliser l'icône seule. */
+    private fun clickableForVisualIcon(candidate: VisualIconCandidate): android.graphics.Rect? {
+        val cx = candidate.bounds.centerX()
+        val cy = candidate.bounds.centerY()
+        val clickable = findClickableRectContaining(cx, cy) ?: return null
+        val maxWidth = (candidate.bounds.width() * 2.5f).toInt().coerceAtLeast(candidate.bounds.width())
+        val maxHeight = (candidate.bounds.height() * 2.5f).toInt().coerceAtLeast(candidate.bounds.height())
+        if (clickable.width() > maxWidth || clickable.height() > maxHeight) return null
+        return clickable
     }
 
     /**
@@ -593,7 +614,16 @@ class BotService : AccessibilityService() {
                 val ocrTarget = ocrHint?.let {
                     findClickableRectContaining((it.left + it.right) / 2, (it.top + it.bottom) / 2)
                 }
-                val target = ocrTarget ?: findRefreshControlRect()
+                val accessibilityTarget = ocrTarget ?: findRefreshControlRect()
+                val visualRefresh = snap?.iconCandidates
+                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.82f }
+                    ?.singleOrNull()
+                    ?.let { clickableForVisualIcon(it) }
+                if (visualRefresh != null && accessibilityTarget == null) {
+                    Logger.log("vision-refresh", visualRefresh.exactCenterX(), visualRefresh.exactCenterY(), 0,
+                        "flèche circulaire reconnue et associée à un contrôle cliquable")
+                }
+                val target = accessibilityTarget ?: visualRefresh
                 if (target == null) {
                     snap?.previewBitmap?.recycle()
                     Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
