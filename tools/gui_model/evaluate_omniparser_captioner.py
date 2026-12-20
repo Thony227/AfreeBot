@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 from huggingface_hub import hf_hub_download
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 from torchvision.ops import nms
 from transformers import AutoModelForCausalLM, AutoProcessor
 from transformers.dynamic_module_utils import get_imports
@@ -136,16 +136,8 @@ def main() -> None:
 
     records = []
     for index, (score, bounds) in enumerate(candidates):
-        # Preserve the detected region's aspect ratio inside a square canvas.
-        # Florence-2 requires square feature maps; padding avoids stretching the crop.
-        crop = image.crop(bounds)
-        crop = ImageOps.pad(
-            crop,
-            (64, 64),
-            method=Image.Resampling.BICUBIC,
-            color=(114, 114, 114),
-            centering=(0.5, 0.5),
-        )
+        # OmniParser's published Florence-2 training/inference path uses 64x64 icon crops.
+        crop = image.crop(bounds).resize((64, 64), Image.Resampling.BICUBIC)
         inputs = processor(
             images=[crop],
             text=["<CAPTION>"],
@@ -159,8 +151,8 @@ def main() -> None:
             generated = captioner.generate(
                 input_ids=inputs["input_ids"],
                 pixel_values=inputs["pixel_values"],
-                max_new_tokens=48,
-                num_beams=3,
+                max_new_tokens=20,
+                num_beams=1,
                 do_sample=False,
             )
         caption = processor.batch_decode(generated, skip_special_tokens=True)[0].strip()
