@@ -26,7 +26,8 @@ data class VisionSnapshot(
     val visualSignature: Long,
     val textSignature: Long,
     val iconCandidates: List<VisualIconCandidate>,
-    val previewBitmap: Bitmap
+    val previewBitmap: Bitmap,
+    val uiRegions: List<DetectedUiRegion> = emptyList()
 ) {
     fun containsAny(vararg terms: String): Boolean =
         lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
@@ -73,7 +74,7 @@ object ScreenVision {
                             // pas bloquer le thread UI/accessibilité.
                             visionExecutor.execute {
                                 val snapshotResult = try {
-                                    Result.success(toSnapshot(bitmap, text))
+                                    Result.success(toSnapshot(bitmap, text, service))
                                 } catch (error: Exception) {
                                     Result.failure(error)
                                 } finally {
@@ -122,7 +123,7 @@ object ScreenVision {
         return hash
     }
 
-    private fun toSnapshot(bitmap: Bitmap, text: Text): VisionSnapshot {
+    private fun toSnapshot(bitmap: Bitmap, text: Text, service: AccessibilityService): VisionSnapshot {
         val lines = text.textBlocks.flatMap { block ->
             block.lines.mapNotNull { line ->
                 val box = line.boundingBox ?: return@mapNotNull null
@@ -137,6 +138,11 @@ object ScreenVision {
         }
         // Analyse la capture complète avant de la recycler. Seuls les rectangles et scores survivent.
         val iconCandidates = VisualIconDetector.detect(bitmap)
+        // Full ONNX detector runs off the accessibility/UI thread. It only returns regions;
+        // semantics still require OCR, accessibility evidence and an icon captioner.
+        val uiRegions = GpaGuiDetector.get(service)?.let { detector ->
+            runCatching { detector.detect(bitmap) }.getOrDefault(emptyList())
+        } ?: emptyList()
         val cropLeft = (bitmap.width * 0.08f).toInt().coerceIn(0, bitmap.width - 1)
         val cropTop = (bitmap.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
         val cropWidth = (bitmap.width * 0.74f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.width - cropLeft)
@@ -159,7 +165,7 @@ object ScreenVision {
             .toLong()
         return VisionSnapshot(
             bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
-            visualSignature(bitmap), textSignature, iconCandidates, preview
+            visualSignature(bitmap), textSignature, iconCandidates, preview, uiRegions
         )
     }
 }
