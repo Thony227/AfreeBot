@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
 
 $Model = "mradermacher/UI-TARS-1.5-7B-GGUF:Q4_K_M"
 $LlamaCommand = Get-Command "llama" -ErrorAction SilentlyContinue
