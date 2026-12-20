@@ -472,13 +472,16 @@ class BotService : AccessibilityService() {
             // Its model output is never used to authorize a tap or gesture.
             CompanionVisionClient.observe(snapshot, currentControls) { observation ->
                 handler.post {
+                    // A slow CPU-side model may answer after the feed has moved on.
+                    // Keep stale diagnostics in the log, but do not present them as current eyes.
+                    val isFreshFrame = System.currentTimeMillis() - snapshot.capturedAt < 12_000L
                     if (started && observation != null) {
                         Logger.log(
                             "pc-vision", null, null, 0,
                             "scene=${observation.scene} feedEnd=${observation.feedEnd} " +
                                 "elements=${observation.elements} note=${observation.modelNote}"
                         )
-                        overlay.message("Vision PC · ${observation.scene} · ${observation.elements.size} éléments")
+                        if (isFreshFrame) overlay.message("Vision PC · ${observation.scene} · ${observation.elements.size} éléments")
                     }
                 }
             }
