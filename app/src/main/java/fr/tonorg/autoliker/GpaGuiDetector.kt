@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Paint
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -14,6 +15,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /** Generic interactable-region detection returned by GPA-GUI-Detector. */
 data class DetectedUiRegion(
@@ -87,8 +89,8 @@ internal class GpaGuiDetector private constructor(
             INPUT_SIZE.toFloat() / source.width,
             INPUT_SIZE.toFloat() / source.height
         )
-        val resizedWidth = (source.width * scale).toInt().coerceAtLeast(1)
-        val resizedHeight = (source.height * scale).toInt().coerceAtLeast(1)
+        val resizedWidth = (source.width * scale).roundToInt().coerceAtLeast(1)
+        val resizedHeight = (source.height * scale).roundToInt().coerceAtLeast(1)
         val padLeft = (INPUT_SIZE - resizedWidth) / 2
         val padTop = (INPUT_SIZE - resizedHeight) / 2
 
@@ -105,7 +107,7 @@ internal class GpaGuiDetector private constructor(
                     (padLeft + resizedWidth).toFloat(),
                     (padTop + resizedHeight).toFloat()
                 ),
-                null
+                Paint(Paint.FILTER_BITMAP_FLAG)
             )
 
             val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
