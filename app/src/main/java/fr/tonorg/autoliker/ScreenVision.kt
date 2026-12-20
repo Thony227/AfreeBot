@@ -3,6 +3,8 @@ package fr.tonorg.autoliker
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.hardware.HardwareBuffer
 import android.os.Build
 import android.view.Display
@@ -143,14 +145,29 @@ object ScreenVision {
         val uiRegions = GpaGuiDetector.get(service)?.let { detector ->
             runCatching { detector.detect(bitmap) }.getOrDefault(emptyList())
         } ?: emptyList()
-        val cropLeft = (bitmap.width * 0.08f).toInt().coerceIn(0, bitmap.width - 1)
-        val cropTop = (bitmap.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
-        val cropWidth = (bitmap.width * 0.74f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.width - cropLeft)
-        val cropHeight = (bitmap.height * 0.62f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.height - cropTop)
-        val crop = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
-        val previewHeight = (96f * cropHeight / cropWidth).toInt().coerceAtLeast(96)
-        val preview = Bitmap.createScaledBitmap(crop, 96, previewHeight, true)
-        crop.recycle()
+        // The eyes thumbnail shows the entire current screen, including the right-side
+        // Like controls and the top-right refresh command (not only the central video crop).
+        val previewHeight = (96f * bitmap.height / bitmap.width).toInt().coerceAtLeast(96)
+        val preview = Bitmap.createScaledBitmap(bitmap, 96, previewHeight, true)
+        if (uiRegions.isNotEmpty()) {
+            val scaleX = 96f / bitmap.width
+            val scaleY = previewHeight.toFloat() / bitmap.height
+            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+                color = Color.CYAN
+            }
+            val canvas = Canvas(preview)
+            uiRegions.asSequence().sortedByDescending { it.confidence }.take(40).forEach { region ->
+                canvas.drawRect(
+                    region.bounds.left * scaleX,
+                    region.bounds.top * scaleY,
+                    region.bounds.right * scaleX,
+                    region.bounds.bottom * scaleY,
+                    boxPaint
+                )
+            }
+        }
         // Signature du texte reconnu : plus fiable qu'une simple différence de pixels vidéo
         // pour confirmer qu'un changement de fil a réellement eu lieu après actualisation.
         val textSignature = lines
