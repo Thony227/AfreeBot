@@ -522,15 +522,29 @@ class BotService : AccessibilityService() {
         val agentTarget = if (accessibilityTarget is LikeTarget.NotFound) {
             when (visualDecision?.intent) {
                 AgentIntent.SKIP_ALREADY_LIKED -> LikeTarget.AlreadyLiked
-                AgentIntent.LIKE -> visualDecision?.target?.let { bounds ->
-                    // Revalidate the exact control from the agent's current-frame observation.
-                    // This bridges the agent/executor gap without tapping a guessed heart center.
-                    findClickableRectMatching(bounds)?.let { LikeTarget.Found(it, "visual-agent-current-control") }
-                        ?: run {
-                            Logger.log("vision-agent", bounds.toRect().exactCenterX(), bounds.toRect().exactCenterY(), 0,
-                                "LIKE proposé, mais le contrôle observé n'est plus présent/cliquable à l'exécution")
+                AgentIntent.LIKE -> visualDecision?.let { decision ->
+                    val bounds = decision.target
+                    val anchor = decision.anchor
+                    if (bounds != null && anchor != null) {
+                        val match = findClickableForAnchor(anchor, bounds)
+                        if (match != null) {
+                            Logger.log(
+                                "vision-rect", match.tapBounds.exactCenterX(), match.tapBounds.exactCenterY(), 0,
+                                "ancre=" + anchor.left + "," + anchor.top + "," + anchor.right + "," + anchor.bottom +
+                                    " contrôle=" + match.controlBounds.left + "," + match.controlBounds.top + "," +
+                                    match.controlBounds.right + "," + match.controlBounds.bottom + " méthode=" + match.strategy
+                            )
+                            LikeTarget.Found(match.tapBounds, "visual-agent-" + match.strategy)
+                        } else {
+                            Logger.log(
+                                "vision-rect", anchor.toRect().exactCenterX(), anchor.toRect().exactCenterY(), 0,
+                                "cœur détecté mais aucun rectangle cliquable actuel ne contient son centre"
+                            )
                             null
                         }
+                    } else if (bounds != null) {
+                        findClickableRectMatching(bounds)?.let { LikeTarget.Found(it, "visual-agent-semantic-control") }
+                    } else null
                 }
                 else -> null
             }
@@ -644,11 +658,13 @@ class BotService : AccessibilityService() {
         val iconBounds = candidate.bounds.toRect()
         val cx = iconBounds.centerX()
         val cy = iconBounds.centerY()
-        val clickable = findClickableRectContaining(cx, cy) ?: return null
-        val maxWidth = (iconBounds.width() * 2.5f).toInt().coerceAtLeast(iconBounds.width())
-        val maxHeight = (iconBounds.height() * 2.5f).toInt().coerceAtLeast(iconBounds.height())
-        if (clickable.width() > maxWidth || clickable.height() > maxHeight) return null
-        return clickable
+        val match = findClickableForAnchor(candidate.bounds) ?: return null
+        Logger.log(
+            "vision-rect", cx.toFloat(), cy.toFloat(), 0,
+            "association icône/contrôle=" + match.controlBounds.left + "," + match.controlBounds.top +
+                "," + match.controlBounds.right + "," + match.controlBounds.bottom + " méthode=" + match.strategy
+        )
+        return match.tapBounds
     }
 
     /**
