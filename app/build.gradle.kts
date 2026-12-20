@@ -21,7 +21,11 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            if (project.findProperty("modelOnlyArm64") == "true") {
+                include("arm64-v8a")
+            } else {
+                include("arm64-v8a", "armeabi-v7a")
+            }
             isUniversalApk = false
         }
     }
