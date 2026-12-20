@@ -1,14 +1,12 @@
 package fr.tonorg.autoliker
 
-import android.graphics.Rect
-
 /**
  * Semantic, frame-local view of the UI. Bounds are copied from the current accessibility
  * tree and must be discarded after this observation; they are never persisted as tap positions.
  */
 data class VisibleControl(
     val label: String,
-    val bounds: Rect,
+    val bounds: FrameBounds,
     val clickable: Boolean,
     val enabled: Boolean = true,
     val selected: Boolean = false
@@ -23,7 +21,7 @@ data class AgentDecision(
     val confidence: Float,
     val reason: String,
     /** A current-frame control, never a remembered screen coordinate. */
-    val target: Rect? = null
+    val target: FrameBounds? = null
 )
 
 /**
@@ -58,7 +56,7 @@ internal object VisualAgent {
             val matchedControl = controls
                 .asSequence()
                 .filter { it.clickable && it.enabled }
-                .filter { containsCenter(it.bounds, heart.bounds) || containsCenter(heart.bounds, it.bounds) }
+                .filter { it.bounds.containsCenterOf(heart.bounds) || heart.bounds.containsCenterOf(it.bounds) }
                 .minByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
 
             if (matchedControl != null && scene != SceneKind.UNKNOWN) {
@@ -69,7 +67,7 @@ internal object VisualAgent {
                 return when {
                     heart.filled == true || matchedControl.selected ->
                         AgentDecision(scene, AgentIntent.SKIP_ALREADY_LIKED, heart.confidence,
-                            "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", Rect(matchedControl.bounds))
+                            "Cœur rempli ou contrôle sélectionné : contenu déjà aimé.", matchedControl.bounds)
                     heart.filled == false ->
                         AgentDecision(scene, AgentIntent.LIKE, heart.confidence.coerceAtMost(0.95f),
                             "Cœur en contour associé à un contrôle cliquable de l'écran courant.", Rect(matchedControl.bounds))
@@ -87,18 +85,13 @@ internal object VisualAgent {
         if (accessibleLike != null && scene != SceneKind.UNKNOWN) {
             return AgentDecision(scene, AgentIntent.LIKE, 0.78f,
                 "Commande Like sémantique présente dans l'arbre d'accessibilité courant.",
-                Rect(accessibleLike.bounds))
+                accessibleLike.bounds)
         }
 
         return AgentDecision(scene, AgentIntent.ABSTAIN, 0.0f,
             "Preuves visuelles insuffisantes : aucune action n'est sûre.")
     }
 
-    private fun containsCenter(outer: Rect, inner: Rect): Boolean {
-        val x = inner.centerX()
-        val y = inner.centerY()
-        return outer.contains(x, y)
-    }
 }
 
 
