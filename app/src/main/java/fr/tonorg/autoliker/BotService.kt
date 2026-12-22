@@ -954,10 +954,32 @@ class BotService : AccessibilityService() {
     // Notification persistante
     // ---------------------------------------------------------------------------------------
 
-    private fun togglePause() {
+    fun togglePause() {
         BotConfig.paused = !BotConfig.paused
-        Logger.log("pause", null, null, 0, if (BotConfig.paused) "manuelle" else "reprise")
+        // Invalide les tâches différées afin qu'aucune action suivante ne parte après Pause.
+        gen++
+        handler.removeCallbacksAndMessages(null)
+        if (BotConfig.paused) {
+            disarmWatchdog()
+        } else if (started) {
+            armWatchdog()
+            later(Human.gap()) { tick() }
+        }
+        Logger.log("pause", null, null, 0, if (BotConfig.paused) "manuelle · tâches différées annulées" else "reprise")
         updateNotification()
+        overlay.refreshControls()
+    }
+
+    fun cycleSpeedFromIsland() {
+        BotConfig.applySpeed((BotConfig.speed + 1) % 4)
+        BotConfig.save(this)
+        Logger.log("speed", null, null, 0, "préréglage=${BotConfig.speed}")
+        overlay.refreshControls()
+        updateNotification()
+    }
+
+    fun stopFromIsland() {
+        stopBot()
     }
 
     private fun updateNotification() {
