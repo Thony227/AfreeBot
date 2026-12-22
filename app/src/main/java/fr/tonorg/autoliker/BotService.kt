@@ -720,7 +720,7 @@ class BotService : AccessibilityService() {
                 val target = refreshIcon?.bounds?.toRect()
                 if (target != null) {
                     Logger.log("vision-refresh", target.exactCenterX(), target.exactCenterY(), 0,
-                        "flèche circulaire de la capture actuelle · confiance=${"%.2f".format(java.util.Locale.US, refreshIcon.confidence)}")
+                        "flèche circulaire de la capture actuelle · confiance=${"%.2f".format(java.util.Locale.US, (refreshIcon?.confidence ?: 0f))}")
                 }
                 if (target == null) {
                     snap?.previewBitmap?.recycle()
