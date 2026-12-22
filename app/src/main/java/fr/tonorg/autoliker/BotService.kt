@@ -711,25 +711,17 @@ class BotService : AccessibilityService() {
                     return@observe
                 }
                 val snap = result.getOrNull()
-                val ocrHint = snap?.lines?.firstOrNull {
-                    (it.value.contains("actualiser", true) || it.value.contains("rafraîchir", true) ||
-                        it.value.contains("refresh", true) || it.value.contains("reload", true)) &&
-                    it.left > snap.width * 0.68 && it.top < snap.height * 0.28
-                }
-                // L'OCR indique où chercher, mais son rectangle de texte n'est jamais cliqué.
-                val ocrTarget = ocrHint?.let {
-                    findClickableRectContaining((it.left + it.right) / 2, (it.top + it.bottom) / 2)
-                }
-                val accessibilityTarget = ocrTarget ?: findRefreshControlRect()
-                val visualRefresh = snap?.iconCandidates
-                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.74f }
+                // Même règle que pour le cœur : la cible vient uniquement de l'icône
+                // reconnue sur cette capture. Aucun fallback OCR/accessibilité ne peut
+                // rediriger le clic vers un bouton voisin.
+                val refreshIcon = snap?.iconCandidates
+                    ?.filter { it.kind == VisualIconKind.REFRESH && it.confidence >= 0.82f }
                     ?.singleOrNull()
-                    ?.let { clickableForVisualIcon(it) }
-                if (visualRefresh != null && accessibilityTarget == null) {
-                    Logger.log("vision-refresh", visualRefresh.exactCenterX(), visualRefresh.exactCenterY(), 0,
-                        "flèche circulaire reconnue et associée à un contrôle cliquable")
+                val target = refreshIcon?.bounds?.toRect()
+                if (target != null) {
+                    Logger.log("vision-refresh", target.exactCenterX(), target.exactCenterY(), 0,
+                        "flèche circulaire de la capture actuelle · confiance=${"%.2f".format(java.util.Locale.US, refreshIcon.confidence)}")
                 }
-                val target = accessibilityTarget ?: visualRefresh
                 if (target == null) {
                     snap?.previewBitmap?.recycle()
                     Logger.log("refresh", null, null, 0, "flèche non identifiée ; aucun appui aveugle")
