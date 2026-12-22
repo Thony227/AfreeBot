@@ -281,6 +281,22 @@ fun AccessibilityService.tap(x: Float, y: Float, ms: Long, done: (Boolean) -> Un
     return PointF(sx, sy)
 }
 
+/**
+ * Appui précis au centre d'un contrôle visuel : un seul contact, sans décalage aléatoire.
+ * Réservé aux petites cibles comme le cœur AFree, afin de ne pas toucher un bouton voisin.
+ */
+fun AccessibilityService.tapPrecise(x: Float, y: Float, ms: Long, done: (Boolean) -> Unit): PointF {
+    val (sw, sh) = screenSize()
+    val px = x.coerceIn(2f, sw - 2f)
+    val py = y.coerceIn(2f, sh - 2f)
+    val path = Path().apply {
+        moveTo(px, py)
+        lineTo(px + 0.1f, py + 0.1f)
+    }
+    dispatchSegments(listOf(Segment(path, max(1L, ms))), done)
+    return PointF(px, py)
+}
+
 /** Glissement vers le haut (vidéo suivante) : courbe, vitesse et amplitude variables. */
 fun AccessibilityService.swipeUp(h: Int, w: Int, done: (Boolean) -> Unit, strong: Boolean = false): SwipePlan =
     swipe(h, w, true, done, strong = strong)
