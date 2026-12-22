@@ -33,11 +33,12 @@ object BotConfig {
 
     /** Applique un préréglage de vitesse (médiane de visionnage, bornes, pauses entre gestes). */
     fun applySpeed(level: Int) {
-        speed = level.coerceIn(0, 2)
+        speed = level.coerceIn(0, 3)
         when (speed) {
             0 -> { watchMedianMs = 9_000L; watchMinMs = 1_500L; watchMaxMs = 30_000L; gapScale = 1.0 }
             1 -> { watchMedianMs = 4_000L; watchMinMs = 1_000L; watchMaxMs = 15_000L; gapScale = 0.7 }
-            else -> { watchMedianMs = 1_500L; watchMinMs = 500L; watchMaxMs = 6_000L; gapScale = 0.45 }
+            2 -> { watchMedianMs = 1_500L; watchMinMs = 500L; watchMaxMs = 6_000L; gapScale = 0.45 }
+            else -> { watchMedianMs = 900L; watchMinMs = 400L; watchMaxMs = 3_000L; gapScale = 0.30 }
         }
     }
 
@@ -133,7 +134,7 @@ object BotConfig {
         mode = p.getInt("mode", mode).coerceIn(MODE_SHORTS, MODE_VIDEOS)
         swipeStrength = p.getInt("swipeStrength", swipeStrength).coerceIn(1, 5)
         if (p.contains("speed")) {
-            speed = p.getInt("speed", speed).coerceIn(0, 2)
+            speed = p.getInt("speed", speed).coerceIn(0, 3)
             watchMedianMs = p.getLong("watchMedianMs", watchMedianMs)
             gapScale = p.getString("gapScale", null)?.toDoubleOrNull() ?: gapScale
         } else {
