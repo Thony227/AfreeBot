@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Forme reconnue dans la capture courante. Les coordonnées sont celles de cette capture. */
 enum class VisualIconKind { HEART, REFRESH }
@@ -47,21 +48,15 @@ internal object VisualIconDetector {
         template: List<Pair<Int, Int>>,
         output: MutableList<VisualIconCandidate>
     ) {
-        // Régions de recherche relatives à l'écran : elles limitent le calcul, jamais le point d'appui.
-        val roi = when (kind) {
-            VisualIconKind.HEART -> Rect(
-                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.38f).toInt(),
-                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.70f).toInt()
-            )
-            VisualIconKind.REFRESH -> Rect(
-                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.01f).toInt(),
-                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.18f).toInt()
-            )
-        }
+        // Recherche sur toute la capture : aucune colonne/hauteur de bouton mémorisée.
+        // La taille du gabarit suit la résolution au lieu d'être exprimée en pixels fixes.
+        val roi = Rect(0, 0, bitmap.width, bitmap.height)
         var bestScore = 0f
         var best: Rect? = null
-        val stride = max(2, (bitmap.width / 240).coerceAtMost(4))
-        for (size in sizes) {
+        val scale = (bitmap.width / 720f).coerceIn(0.65f, 2.5f)
+        val stride = max(2, (bitmap.width / 240).coerceAtMost(6))
+        for (baseSize in sizes) {
+            val size = (baseSize * scale).roundToInt().coerceIn(14, 96)
             val stepX = max(2, stride)
             val stepY = max(2, stride)
             var y = roi.top
