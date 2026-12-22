@@ -134,6 +134,9 @@ class BotService : AccessibilityService() {
     /** Bouton « Commencer » : lance (ou relance) le cycle. */
     fun startBot() {
         started = true
+        // Le workflow demandé commence toujours par Shorts ; le passage à Vidéos
+        // est automatique uniquement quand le fil Shorts est réellement bloqué/épuisé.
+        BotConfig.mode = BotConfig.MODE_SHORTS
         BotConfig.paused = false
         BotConfig.autoResume = true
         BotConfig.save(this)
