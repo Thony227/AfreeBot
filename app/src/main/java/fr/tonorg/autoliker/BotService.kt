@@ -453,8 +453,28 @@ class BotService : AccessibilityService() {
     /** Fin du visionnage : décide du like, puis glisse vers la vidéo suivante. */
     private fun act() {
         if (BotConfig.paused) { idleTick(); return }
-        // Les yeux observent chaque vidéo avant toute décision.
+        // Les yeux observent chaque vidéo avant toute décision. Un callback de capture/OCR
+        // peut ne jamais revenir sur certains appareils : on borne l'attente et on se met
+        // en pause sans geste aveugle si Android ne répond pas.
+        Logger.log("vision-request", null, null, 0, "demande de capture écran")
+        val observationFinished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val observationTimeout = Runnable {
+            if (observationFinished.compareAndSet(false, true) && started) {
+                BotConfig.paused = true
+                Logger.log("vision-timeout", null, null, 15_000L, "aucun callback capture/OCR · pause de sécurité, aucun geste envoyé")
+                overlay.message("Capture bloquée · pause de sécurité")
+                updateNotification()
+                overlay.refreshControls()
+            }
+        }
+        handler.postDelayed(observationTimeout, 15_000L)
         ScreenVision.observe(this) { result ->
+            if (!observationFinished.compareAndSet(false, true)) {
+                result.getOrNull()?.previewBitmap?.recycle()
+                return@observe
+            }
+            handler.removeCallbacks(observationTimeout)
+            Logger.log("vision-callback", null, null, 0, if (result.isSuccess) "capture/OCR reçu" else "échec: ${result.exceptionOrNull()?.javaClass?.simpleName ?: "inconnu"}")
             if (!started) {
                 result.getOrNull()?.previewBitmap?.recycle()
                 return@observe
