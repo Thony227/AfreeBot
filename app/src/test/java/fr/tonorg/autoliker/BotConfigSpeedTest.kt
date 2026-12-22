@@ -1,9 +1,12 @@
 package fr.tonorg.autoliker
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BotConfigSpeedTest {
+    @After fun restoreDefaults() { BotConfig.resetDefaults() }
+
     @Test
     fun speedPresetsAreOrderedAndVeryFastRemainsBounded() {
         BotConfig.applySpeed(0)
