@@ -373,7 +373,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, dp(10))
         }
-        val labels = listOf("Lent", "Normal", "Rapide")
+        val labels = listOf("Lent", "Normal", "Rapide", "Très rapide")
         labels.forEachIndexed { i, label ->
             row.addView(Button(this).apply {
                 text = label
