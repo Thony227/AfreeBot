@@ -28,7 +28,7 @@ object BotConfig {
     /** Force du glissement vers la vidéo suivante, de 1 (doux) à 5 (très fort) : distance et vivacité. */
     @Volatile var swipeStrength: Int = 4
 
-    /** Préréglage de vitesse : 0 = Lent (spec), 1 = Normal, 2 = Rapide. */
+    /** Préréglage de vitesse : 0 = Lent, 1 = Normal, 2 = Rapide, 3 = Très rapide. */
     @Volatile var speed: Int = 0
 
     /** Applique un préréglage de vitesse (médiane de visionnage, bornes, pauses entre gestes). */
