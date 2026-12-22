@@ -367,7 +367,7 @@ class MainActivity : Activity() {
         return row
     }
 
-    /** Trois boutons exclusifs : Lent (très posé), Normal, Rapide. Recrée l'écran pour rafraîchir les curseurs. */
+    /** Quatre boutons exclusifs : Lent, Normal, Rapide et Très rapide. Recrée l'écran pour rafraîchir les curseurs. */
     private fun speedSelector(): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
