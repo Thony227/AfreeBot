@@ -599,14 +599,16 @@ class BotService : AccessibilityService() {
                     return LikeTarget.AlreadyLiked
                 }
                 false -> {
-                    val clickable = clickableForVisualIcon(heart)
-                    if (clickable != null) {
-                        Logger.log("vision-heart", clickable.exactCenterX(), clickable.exactCenterY(), 0,
-                            "cœur contour reconnu et associé à un contrôle cliquable")
-                        return LikeTarget.Found(clickable, "vision-heart")
+                    // Le point d'appui reste le cœur lui-même, dans cette capture précise.
+                    // Ne jamais remplacer ce rectangle par celui d'un contrôle voisin :
+                    // l'accessibilité peut exposer le commentaire/partage comme parent cliquable.
+                    if (heart.confidence >= 0.82f) {
+                        Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
+                            "cœur contour actuel reconnu (confiance=${"%.2f".format(java.util.Locale.US, heart.confidence)}) · appui limité au cœur")
+                        return LikeTarget.Found(heartRect, "vision-heart-current-frame")
                     }
                     Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
-                        "cœur contour reconnu, mais aucun contrôle cliquable fiable sous l'icône")
+                        "cœur détecté mais confiance insuffisante : aucun appui")
                 }
                 null -> Logger.log("vision-heart", heartRect.exactCenterX(), heartRect.exactCenterY(), 0,
                     "cœur reconnu, état rempli/contour incertain : aucune bascule")
