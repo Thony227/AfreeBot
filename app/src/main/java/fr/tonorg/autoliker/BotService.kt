@@ -525,41 +525,14 @@ class BotService : AccessibilityService() {
             if (checkStuck(snapshot)) return
         }
         val (sw, sh) = screenSize()
-        val accessibilityTarget = findLikeTarget()
-        val agentTarget = if (accessibilityTarget is LikeTarget.NotFound) {
-            when (visualDecision?.intent) {
-                AgentIntent.SKIP_ALREADY_LIKED -> LikeTarget.AlreadyLiked
-                AgentIntent.LIKE -> visualDecision?.let { decision ->
-                    val bounds = decision.target
-                    val anchor = decision.anchor
-                    if (bounds != null && anchor != null) {
-                        val match = findClickableForAnchor(anchor, bounds)
-                        if (match != null) {
-                            Logger.log(
-                                "vision-rect", match.tapBounds.exactCenterX(), match.tapBounds.exactCenterY(), 0,
-                                "ancre=" + anchor.left + "," + anchor.top + "," + anchor.right + "," + anchor.bottom +
-                                    " contrôle=" + match.controlBounds.left + "," + match.controlBounds.top + "," +
-                                    match.controlBounds.right + "," + match.controlBounds.bottom + " méthode=" + match.strategy
-                            )
-                            LikeTarget.Found(match.tapBounds, "visual-agent-" + match.strategy)
-                        } else {
-                            Logger.log(
-                                "vision-rect", anchor.toRect().exactCenterX(), anchor.toRect().exactCenterY(), 0,
-                                "cœur détecté mais aucun rectangle cliquable actuel ne contient son centre"
-                            )
-                            null
-                        }
-                    } else if (bounds != null) {
-                        findClickableRectMatching(bounds)?.let { LikeTarget.Found(it, "visual-agent-semantic-control") }
-                    } else null
-                }
-                else -> null
-            }
-        } else null
-        val visualTarget = if (accessibilityTarget is LikeTarget.NotFound && agentTarget == null && snapshot != null) {
-            findVisualLikeTarget(snapshot)
-        } else agentTarget
-        val target = visualTarget ?: accessibilityTarget
+        // RÈGLE AFree : aucune cible générique d'accessibilité/OCR n'est autorisée à déclencher
+        // un J'aime. Seul le cœur détecté dans la capture courante peut devenir une cible.
+        // Cela empêche notamment qu'un contrôle de commentaire soit pris pour le bouton J'aime.
+        val target = if (snapshot != null) {
+            findVisualLikeTarget(snapshot) ?: LikeTarget.NotFound
+        } else {
+            LikeTarget.NotFound
+        }
         when (target) {
             is LikeTarget.AlreadyLiked -> next(sw, sh, false)
             is LikeTarget.Found -> {
@@ -601,35 +574,9 @@ class BotService : AccessibilityService() {
      * droite, à l'emplacement courant. L'OCR ne fournit jamais de coordonnées mémorisées.
      */
     private fun findVisualLikeTarget(snapshot: VisionSnapshot): LikeTarget? {
-        val likedHints = Targets.LIKED_HINTS
-        val likeHints = Targets.LIKE_LABELS
-        val candidate = snapshot.lines.firstOrNull { line ->
-            val label = line.value.lowercase()
-            val r = android.graphics.Rect(line.left, line.top, line.right, line.bottom)
-            val rightSide = r.centerX() > snapshot.width * 0.68f
-            val inVideoArea = r.centerY() in (snapshot.height * 0.15f).toInt()..(snapshot.height * 0.88f).toInt()
-            val plausibleSize = r.width() in 8..(snapshot.width * 0.28f).toInt() &&
-                r.height() in 8..(snapshot.height * 0.10f).toInt()
-            rightSide && inVideoArea && plausibleSize &&
-                (likedHints.any { label.contains(it) } || likeHints.any { label.contains(it) })
-        }
-        if (candidate != null) {
-            val label = candidate.value.lowercase()
-            if (likedHints.any { label.contains(it) }) {
-                Logger.log("vision-like", null, null, 0, "OCR indique un contenu déjà aimé")
-                return LikeTarget.AlreadyLiked
-            }
-            val clickable = findClickableRectContaining(
-                (candidate.left + candidate.right) / 2,
-                (candidate.top + candidate.bottom) / 2
-            )
-            if (clickable != null) {
-                Logger.log("vision-like", clickable.exactCenterX(), clickable.exactCenterY(), 0, "indice OCR associé à un contrôle cliquable")
-                return LikeTarget.Found(clickable, "ocr+clickable")
-            }
-            Logger.log("vision-like", null, null, 0, "libellé OCR sans contrôle cliquable associé")
-        }
-
+        // Les textes OCR ne peuvent pas servir de cible de clic : un texte voisin
+        // (commentaires, partage, etc.) pourrait être associé au mauvais contrôle.
+        // L'état et le point d'appui proviennent exclusivement du pictogramme cœur actuel.
         // Le cœur est reconnu sur la capture actuelle. On distingue son contour (non aimé)
         // de sa forme remplie (déjà aimé), puis on exige un contrôle cliquable sous le pictogramme.
         val heart = snapshot.iconCandidates
