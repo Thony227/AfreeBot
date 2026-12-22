@@ -82,6 +82,8 @@ class BotService : AccessibilityService() {
 
     /** Mode Vidéos : vrai quand une vidéo est ouverte dans le lecteur. */
     private var inPlayer = false
+    /** Après un retour depuis Vidéos, actualiser Shorts dès que l'onglet est sélectionné. */
+    private var refreshShortsAfterTab = false
 
     /** Génération courante : incrémentée à chaque récupération pour invalider les callbacks en attente. */
     private var gen = 0
@@ -153,6 +155,7 @@ class BotService : AccessibilityService() {
         lastVisualSignature = 0L
         needTab = true
         inPlayer = false
+        refreshShortsAfterTab = false
         overlay.show()
         val (sw0, sh0) = screenSize()
         Logger.log("screen", null, null, 0, "${sw0}x${sh0} (displayMetrics ${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels})")
@@ -389,7 +392,14 @@ class BotService : AccessibilityService() {
         }
         needTab = false
         press(target.exactCenterX(), target.exactCenterY(), "tab:accessibility") {
-            later(Human.settle()) { tick() }
+            later(Human.settle()) {
+                if (refreshShortsAfterTab && BotConfig.mode == BotConfig.MODE_SHORTS) {
+                    refreshShortsAfterTab = false
+                    refreshFeed()
+                } else {
+                    tick()
+                }
+            }
         }
     }
 
@@ -551,7 +561,7 @@ class BotService : AccessibilityService() {
         } else agentTarget
         val target = visualTarget ?: accessibilityTarget
         when (target) {
-            is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
+            is LikeTarget.AlreadyLiked -> next(sw, sh, false)
             is LikeTarget.Found -> {
                 val r = target.rect
                 like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, sw, sh)
@@ -683,31 +693,43 @@ class BotService : AccessibilityService() {
             sameScreenCount = 0
             lastSignature = 0
             lastBeforeStuck = signature
-            if (stuckRefreshes < 2) {
-                // Fin de la liste probable : on actualise (tirer vers le bas) pour charger de nouvelles vidéos.
-                stuckRefreshes++
-                Logger.log("stuck", null, null, 0, "même écran sur 3 cycles : actualisation $stuckRefreshes/2")
-                refreshFeed()
-            } else {
-                stuckRefreshes = 0
-                if (BotConfig.mode == BotConfig.MODE_SHORTS) {
-                    // Après deux actualisations sans contenu nouveau, bascule automatiquement
-                    // vers l'onglet Vidéos au lieu de relancer indéfiniment le même fil Shorts.
-                    BotConfig.mode = BotConfig.MODE_VIDEOS
-                    BotConfig.save(this)
-                    needTab = true
-                    inPlayer = false
+            if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+                if (stuckRefreshes < 8) {
+                    // Compte chaque tentative, même si la nouvelle liste est visuellement identique.
+                    stuckRefreshes++
+                    Logger.log("stuck", null, null, 0,
+                        "Shorts sans nouveau contenu : actualisation $stuckRefreshes/8")
+                    overlay.message("Shorts · actualisation $stuckRefreshes/8")
+                    refreshFeed()
+                } else {
+                    // Huit actualisations sans nouveau Short : pause fixe de 20 minutes.
+                    val pauseMs = 20L * 60L * 1000L
+                    stuckRefreshes = 0
+                    pauseUntil = System.currentTimeMillis() + pauseMs
+                    sameScreenCount = 0
                     lastSignature = 0
                     lastVisualSignature = 0L
-                    Logger.log("workflow", null, null, 0,
-                        "Shorts épuisés après deux actualisations sans changement : passage automatique à l'onglet Vidéos")
-                    overlay.message("Shorts épuisés · passage aux Vidéos")
-                    later(Human.settle()) { tick() }
-                } else {
-                    Logger.log("stuck", null, null, 0,
-                        "liste Vidéos sans changement après actualisations : récupération")
-                    recover()
+                    needTab = true
+                    Logger.log("workflow-pause", null, null, pauseMs,
+                        "8 actualisations Shorts sans contenu à liker : pause 20 minutes puis reprise automatique")
+                    overlay.message("Aucun Short disponible · pause 20 min")
+                    updateNotification()
+                    idleTick(pauseMs)
                 }
+            } else {
+                // La liste Vidéos est épuisée : retour à Shorts, puis actualisation immédiate.
+                BotConfig.mode = BotConfig.MODE_SHORTS
+                BotConfig.save(this)
+                needTab = true
+                inPlayer = false
+                refreshShortsAfterTab = true
+                stuckRefreshes = 0
+                lastSignature = 0
+                lastVisualSignature = 0L
+                Logger.log("workflow", null, null, 0,
+                    "Vidéos épuisées : retour à Shorts puis actualisation")
+                overlay.message("Vidéos épuisées · retour aux Shorts")
+                later(Human.settle()) { tick() }
             }
             return true
         }
