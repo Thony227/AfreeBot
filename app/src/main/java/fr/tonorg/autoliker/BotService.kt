@@ -688,7 +688,6 @@ class BotService : AccessibilityService() {
         if (sameAccessibility && sameVisual) sameScreenCount++ else sameScreenCount = 0
         lastSignature = signature
         if (snapshot != null) lastVisualSignature = visualSignature
-        if (signature != 0 && signature != lastBeforeStuck) stuckRefreshes = 0
         if (sameScreenCount >= 3) {
             sameScreenCount = 0
             lastSignature = 0
@@ -841,6 +840,7 @@ class BotService : AccessibilityService() {
                 val state = findLikeTarget()
                 if (state is LikeTarget.AlreadyLiked) {
                     likes++
+                    stuckRefreshes = 0
                     Logger.log("verify", x, y, 0, "confirmé · cœur orange après appui")
                     overlay.message("✓ Like confirmé · #$likes")
                 } else {
