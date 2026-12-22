@@ -527,24 +527,9 @@ fun AccessibilityService.findLikeRect(): Rect? = (findLikeTarget() as? LikeTarge
 fun AccessibilityService.findLikeTarget(): LikeTarget {
     val root = rootInActiveWindow ?: return LikeTarget.NotFound
     try {
-        // 1) viewId candidats : on exige un contrôle cliquable et des dimensions plausibles.
-        for (id in Targets.LIKE_VIEW_IDS) {
-            val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
-            var result: LikeTarget? = null
-            for (n in nodes) {
-                if (result == null && n.isVisibleToUser) {
-                    val r = clickableBounds(n)
-                    if (r != null && r.width() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX &&
-                        r.height() in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) {
-                        result = if (looksLiked(n, textOf(n))) LikeTarget.AlreadyLiked
-                        else LikeTarget.Found(r, "id:$id")
-                    }
-                }
-                recycleCompat(n)
-            }
-            if (result != null) return result
-        }
-
+        // Aucun viewId AFree n'a encore été vérifié sur une vraie hiérarchie UI.
+        // Ne jamais interpréter les IDs génériques (like_button/btn_like/iv_like) comme une preuve.
+        // On exige donc un libellé sémantique explicite ou la validation visuelle frame-local.
         // 2) Libellés : ils servent à identifier le contrôle, jamais à fournir eux-mêmes le point
         // d'appui. Le contrôle cliquable parent doit être présent dans la hiérarchie actuelle.
         val (sw, sh) = screenSize()
@@ -553,7 +538,7 @@ fun AccessibilityService.findLikeTarget(): LikeTarget {
         walk(root, 0, IntArray(1)) { n ->
             if (!n.isVisibleToUser) return@walk
             val text = textOf(n)
-            if (text.isEmpty() || Targets.LIKE_LABELS.none { text.contains(it) }) return@walk
+            if (text.isEmpty() || !isExplicitLikeLabel(text)) return@walk
             val r = clickableBounds(n) ?: return@walk
             if (r.width() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX ||
                 r.height() !in Targets.MIN_NODE_PX..Targets.MAX_NODE_PX) return@walk
@@ -596,6 +581,19 @@ private fun textOf(n: AccessibilityNodeInfo): String {
     val t = n.text?.toString() ?: ""
     val d = n.contentDescription?.toString() ?: ""
     return "$t $d".trim().lowercase()
+}
+
+/** Refuse les correspondances partielles comme "dislike" ou un texte de commentaire. */
+private fun isExplicitLikeLabel(raw: String): Boolean {
+    val normalized = raw.lowercase()
+        .replace('’', '\'')
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    val prefixes = listOf("j'aime", "aimer", "like", "cœur", "coeur")
+    return prefixes.any { prefix ->
+        normalized == prefix || normalized.startsWith("$prefix ") ||
+            normalized.startsWith("$prefix ·") || normalized.startsWith("$prefix,")
+    }
 }
 
 /** Vrai si le nœud indique que la vidéo est déjà likée. */
