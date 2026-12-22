@@ -512,12 +512,6 @@ class BotService : AccessibilityService() {
             if (checkStuck(snapshot)) return
         }
         val (sw, sh) = screenSize()
-        val slip = if (Human.slip()) Human.slipKind() else Slip.NONE
-        if (!Human.likes()) {
-            Logger.log("decision", null, null, 0, "no-like")
-            next(sw, sh, slip == Slip.BACK)
-            return
-        }
         val accessibilityTarget = findLikeTarget()
         val agentTarget = if (accessibilityTarget is LikeTarget.NotFound) {
             when (visualDecision?.intent) {
@@ -557,7 +551,7 @@ class BotService : AccessibilityService() {
             is LikeTarget.AlreadyLiked -> next(sw, sh, slip == Slip.BACK)
             is LikeTarget.Found -> {
                 val r = target.rect
-                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, slip, sw, sh)
+                like(r.exactCenterX(), r.exactCenterY(), minOf(r.width(), r.height()), target.how, sw, sh)
             }
             is LikeTarget.NotFound -> {
                 Logger.log("decision", null, null, 0, "like target not identified; safe skip")
@@ -795,56 +789,26 @@ class BotService : AccessibilityService() {
         Logger.log("refresh", null, null, 0, "actualisation automatique réservée au mode Shorts")
     }
 
-    /** Applique le like (avec le raté éventuel), puis enchaîne sur le glissement. */
-    private fun like(x: Float, y: Float, size: Int, how: String, slip: Slip, w: Int, h: Int) {
-        val finish: () -> Unit = {
-            likes++
-            updateNotification()
-            // On relit le bouton pour dire à l'écran (et dans le journal) ce qu'on a pu constater.
+    /**
+     * Un cœur contour est liké par un seul appui. Aucun raté/double appui aléatoire :
+     * un second appui pourrait retirer le J'aime que l'utilisateur vient de mettre.
+     * Le cœur orange est traité en amont comme AlreadyLiked et n'arrive jamais ici.
+     */
+    private fun like(x: Float, y: Float, size: Int, how: String, w: Int, h: Int) {
+        press(x, y, "like:$how") {
             later(Human.gap()) {
                 val state = findLikeTarget()
-                val msg = when (state) {
-                    is LikeTarget.AlreadyLiked -> "✓ Like confirmé"
-                    else -> "❤ Like envoyé"
+                if (state is LikeTarget.AlreadyLiked) {
+                    likes++
+                    Logger.log("verify", x, y, 0, "confirmé · cœur orange après appui")
+                    overlay.message("✓ Like confirmé · #$likes")
+                } else {
+                    Logger.log("verify", x, y, 0, "état non confirmé · aucun second appui envoyé")
+                    overlay.message("Appui envoyé · vérification incertaine")
                 }
-                Logger.log("verify", x, y, 0, if (state is LikeTarget.AlreadyLiked) "confirmé" else "envoyé (état non lisible)")
-                overlay.message("$msg · #$likes")
-                next(w, h, slip == Slip.BACK)
+                updateNotification()
+                next(w, h, false)
             }
-        }
-        when (slip) {
-            Slip.MISS -> {
-                val off = Human.missOffset(size.toDouble())
-                press(x + off.first.toFloat(), y + off.second.toFloat(), "like-miss:$how") {
-                    later(Human.gap()) {
-                        press(x, y, "like:$how") { finish() }
-                    }
-                }
-            }
-            Slip.DOUBLE -> {
-                press(x, y, "like:$how") {
-                    later(Human.doubleGap()) {
-                        press(x, y, "like-double:$how") {
-                            later(Human.gap()) { repairDouble(x, y, how, finish) }
-                        }
-                    }
-                }
-            }
-            else -> press(x, y, "like:$how") { finish() }
-        }
-    }
-
-    /**
-     * Après un appui doublé (deux bascules : liké puis non liké), on relit l'état : si le bouton
-     * indique "déjà liké", c'est bon ; sinon on re-tape une fois pour revenir à l'état liké.
-     */
-    private fun repairDouble(x: Float, y: Float, how: String, finish: () -> Unit) {
-        if (findLikeTarget() is LikeTarget.AlreadyLiked) {
-            Logger.log("verify", x, y, 0, "liked-after-double")
-            finish()
-        } else {
-            Logger.log("verify", x, y, 0, "not-liked-after-double : nouvel appui")
-            press(x, y, "like-repair:$how") { finish() }
         }
     }
 
