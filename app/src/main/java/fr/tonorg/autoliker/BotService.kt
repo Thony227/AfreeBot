@@ -835,7 +835,7 @@ class BotService : AccessibilityService() {
      * Le cœur orange est traité en amont comme AlreadyLiked et n'arrive jamais ici.
      */
     private fun like(x: Float, y: Float, size: Int, how: String, w: Int, h: Int) {
-        press(x, y, "like:$how") {
+        press(x, y, "like:$how", precise = true) {
             later(Human.gap()) {
                 val state = findLikeTarget()
                 if (state is LikeTarget.AlreadyLiked) {
@@ -896,7 +896,7 @@ class BotService : AccessibilityService() {
     // Gestes (journalisation + mode simulation)
     // ---------------------------------------------------------------------------------------
 
-    private fun press(x: Float, y: Float, label: String, done: () -> Unit) {
+    private fun press(x: Float, y: Float, label: String, done: () -> Unit, precise: Boolean = false) {
         val ms = Human.press()
         if (BotConfig.dryRun) {
             Logger.log("$label[dry]", x, y, ms, "simulated")
@@ -909,7 +909,16 @@ class BotService : AccessibilityService() {
         }
         val g = gen
         val holder = arrayOfNulls<PointF>(1)
-        holder[0] = tap(x, y, ms) { ok ->
+        holder[0] = if (precise) tapPrecise(x, y, ms) { ok ->
+            if (running && g == gen) {
+                val p = holder[0]
+                Logger.log(label, p?.x ?: x, p?.y ?: y, ms, if (ok) "ok" else "failed")
+                actions++
+                if (ok) markProgress()
+                updateNotification()
+                done()
+            }
+        } else tap(x, y, ms) { ok ->
             if (running && g == gen) {
                 val p = holder[0]
                 Logger.log(label, p?.x ?: x, p?.y ?: y, ms, if (ok) "ok" else "failed")
