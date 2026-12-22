@@ -857,7 +857,7 @@ class TouchOverlay(private val service: AccessibilityService) {
                 val island = IslandView(service)
                 val density = service.resources.displayMetrics.density
                 val islandLp = WindowManager.LayoutParams(
-                    (340f * density).toInt(),
+                    (280f * density).toInt(),
                     (58f * density).toInt(),
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
