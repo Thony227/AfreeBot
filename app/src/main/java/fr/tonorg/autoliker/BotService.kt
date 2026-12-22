@@ -896,7 +896,7 @@ class BotService : AccessibilityService() {
     // Gestes (journalisation + mode simulation)
     // ---------------------------------------------------------------------------------------
 
-    private fun press(x: Float, y: Float, label: String, done: () -> Unit, precise: Boolean = false) {
+    private fun press(x: Float, y: Float, label: String, precise: Boolean = false, done: () -> Unit) {
         val ms = Human.press()
         if (BotConfig.dryRun) {
             Logger.log("$label[dry]", x, y, ms, "simulated")
