@@ -175,35 +175,43 @@ class BotService : AccessibilityService() {
         gen++
         handler.removeCallbacksAndMessages(null)
         overlay.show()
-        Logger.log("test", null, null, 0, "début du test de like")
+        Logger.log("test", null, null, 0, "début du test : recherche du cœur sur la capture actuelle")
         if (!isTargetForeground()) bringToFront()
         later(Human.settle() + Human.settle()) {
-            val (w, h) = screenSize()
-            Logger.log("screen", null, null, 0, "${w}x$h (displayMetrics ${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels})")
             if (!isTargetForeground()) {
                 overlay.message("AFree n'est pas au premier plan")
                 Logger.log("test", null, null, 0, "AFree absent du premier plan")
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
                 return@later
             }
-            val target = findLikeTarget()
-            if (target is LikeTarget.AlreadyLiked) {
-                overlay.message("Déjà liké : rien à faire")
-                Logger.log("test", null, null, 0, "déjà liké")
-                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
-                return@later
-            }
-            if (target !is LikeTarget.Found) {
-                overlay.message("Bouton like non détecté : aucun appui envoyé")
-                Logger.log("test", null, null, 0, "like target not found; safe skip")
-                handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
-                return@later
-            }
-            val x = target.rect.exactCenterX()
-            val y = target.rect.exactCenterY()
-            overlay.message("Test : appui sur le cœur")
-            press(x, y, "test-like:${target.how}") {
-                overlay.message("❤ Appui envoyé")
+            ScreenVision.observe(this) { result ->
+                val snapshot = result.getOrNull()
+                if (snapshot == null) {
+                    overlay.message("Capture impossible · aucun appui envoyé")
+                    Logger.log("test", null, null, 0, "capture indisponible")
+                    handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
+                    return@observe
+                }
+                val target = findVisualLikeTarget(snapshot)
+                snapshot.previewBitmap.recycle()
+                when (target) {
+                    is LikeTarget.AlreadyLiked -> {
+                        overlay.message("Cœur orange · déjà liké")
+                        Logger.log("test", null, null, 0, "cœur orange · aucun appui")
+                    }
+                    is LikeTarget.Found -> {
+                        val x = target.rect.exactCenterX()
+                        val y = target.rect.exactCenterY()
+                        overlay.message("Cœur identifié · un seul appui")
+                        press(x, y, "test-like:${target.how}", precise = true) {
+                            overlay.message("Appui envoyé · vérification requise")
+                        }
+                    }
+                    else -> {
+                        overlay.message("Cœur non identifié · aucun appui envoyé")
+                        Logger.log("test", null, null, 0, "aucun cœur actuel fiable")
+                    }
+                }
                 handler.postDelayed({ if (!started) overlay.hide() }, 3_000L)
             }
         }
