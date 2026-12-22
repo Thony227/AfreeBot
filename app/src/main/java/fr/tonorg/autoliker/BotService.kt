@@ -687,8 +687,24 @@ class BotService : AccessibilityService() {
                 refreshFeed()
             } else {
                 stuckRefreshes = 0
-                Logger.log("stuck", null, null, 0, "actualisation sans effet : retour au premier plan")
-                recover()
+                if (BotConfig.mode == BotConfig.MODE_SHORTS) {
+                    // Après deux actualisations sans contenu nouveau, bascule automatiquement
+                    // vers l'onglet Vidéos au lieu de relancer indéfiniment le même fil Shorts.
+                    BotConfig.mode = BotConfig.MODE_VIDEOS
+                    BotConfig.save(this)
+                    needTab = true
+                    inPlayer = false
+                    lastSignature = 0
+                    lastVisualSignature = 0L
+                    Logger.log("workflow", null, null, 0,
+                        "Shorts épuisés après deux actualisations sans changement : passage automatique à l'onglet Vidéos")
+                    overlay.message("Shorts épuisés · passage aux Vidéos")
+                    later(Human.settle()) { tick() }
+                } else {
+                    Logger.log("stuck", null, null, 0,
+                        "liste Vidéos sans changement après actualisations : récupération")
+                    recover()
+                }
             }
             return true
         }
