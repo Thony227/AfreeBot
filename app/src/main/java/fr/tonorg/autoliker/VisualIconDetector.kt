@@ -102,27 +102,32 @@ internal object VisualIconDetector {
         }
     }
 
-    /** AFree : le cœur orange signifie « déjà aimé » ; le cœur transparent signifie
-     * « pas encore aimé ». On recherche donc la couleur orange dans plusieurs pixels
-     * de l'intérieur, au lieu de supposer qu'un cœur rempli est uniformément clair.
-     *
-     * Si quelques pixels seulement sont orange (fond vidéo, reflet ou compression),
-     * l'état reste indéterminé : aucune bascule ne sera autorisée.
+    /**
+     * Sur AFree, ce n'est pas le dessin blanc du cœur qui devient orange :
+     * c'est le disque circulaire derrière le cœur. Le gabarit détecte le cœur,
+     * puis on échantillonne l'anneau du bouton autour de ce gabarit, dans la capture actuelle.
+     * Orange = déjà aimé ; fond sombre = contour/non aimé. Si les pixels sont incohérents,
+     * l'état reste indéterminé et aucun appui n'est envoyé.
      */
     private fun isHeartFilled(bitmap: Bitmap, bounds: Rect): Boolean? {
-        if (bounds.width() < 18 || bounds.height() < 18) return null
-        val samples = listOf(
-            0.50f to 0.45f, 0.40f to 0.50f, 0.60f to 0.50f,
-            0.44f to 0.60f, 0.56f to 0.60f, 0.50f to 0.68f
+        if (bounds.width() < 12 || bounds.height() < 12) return null
+        val cx = bounds.exactCenterX()
+        val cy = bounds.exactCenterY()
+        val rx = bounds.width() * 1.05f
+        val ry = bounds.height() * 1.05f
+        // Huit points répartis sur le disque de fond, à l'extérieur du glyphe du cœur.
+        val offsets = listOf(
+            0f to -0.78f, 0.55f to -0.55f, 0.78f to 0f, 0.55f to 0.55f,
+            0f to 0.78f, -0.55f to 0.55f, -0.78f to 0f, -0.55f to -0.55f
         )
         val hsv = FloatArray(3)
-        val hues = FloatArray(samples.size)
-        val saturations = FloatArray(samples.size)
-        val values = FloatArray(samples.size)
-        for (index in samples.indices) {
-            val (nx, ny) = samples[index]
-            val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
-            val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
+        val hues = FloatArray(offsets.size)
+        val saturations = FloatArray(offsets.size)
+        val values = FloatArray(offsets.size)
+        for (index in offsets.indices) {
+            val (ox, oy) = offsets[index]
+            val x = (cx + rx * ox).toInt().coerceIn(0, bitmap.width - 1)
+            val y = (cy + ry * oy).toInt().coerceIn(0, bitmap.height - 1)
             Color.colorToHSV(bitmap.getPixel(x, y), hsv)
             hues[index] = hsv[0]
             saturations[index] = hsv[1]
