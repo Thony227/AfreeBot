@@ -412,7 +412,7 @@ class BotService : AccessibilityService() {
             later(Human.settle() + Human.gap()) { tick() }
             return
         }
-        val target = cards[Human.uniform(0.0, cards.size.toDouble()).toInt().coerceIn(0, cards.lastIndex)]
+        val target = cards.minByOrNull { it.top } ?: return
         press(target.exactCenterX(), target.exactCenterY(), "open-video:accessibility") {
             inPlayer = true
             later(Human.settle()) { tick() }
@@ -569,7 +569,7 @@ class BotService : AccessibilityService() {
             is LikeTarget.NotFound -> {
                 Logger.log("decision", null, null, 0, "like target not identified; safe skip")
                 overlay.message("Like non identifié · aucune action")
-                next(sw, sh, slip == Slip.BACK)
+                next(sw, sh, false)
             }
         }
     }
