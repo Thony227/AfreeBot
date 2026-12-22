@@ -11,6 +11,8 @@ import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
@@ -18,6 +20,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -648,6 +651,88 @@ class TouchOverlay(private val service: AccessibilityService) {
 
     private class Ripple(val x: Float, val y: Float, val start: Long)
 
+    /**
+     * Petite Dynamic Island tactile : les commandes ne couvrent que la capsule en haut.
+     * Zone gauche = vitesse, centre = pause/reprise, droite = arrêt.
+     */
+    private inner class IslandView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+            color = Color.rgb(255, 170, 35)
+        }
+        private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 190, 70)
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            textSize = 10f * density
+        }
+        private val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+        }
+        private val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 205, 125)
+            textSize = 9f * density
+            textAlign = Paint.Align.CENTER
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val r = 25f * density
+            val capsule = RectF(2f * density, 2f * density, width - 2f * density, height - 2f * density)
+            bg.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(Color.rgb(24, 8, 8), Color.rgb(7, 7, 12), Color.rgb(38, 12, 4)),
+                null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(capsule, r, r, bg)
+            bg.shader = null
+            canvas.drawRoundRect(capsule, r, r, edge)
+
+            val x1 = width * 0.43f
+            val x2 = width * 0.70f
+            val x3 = width * 0.86f
+            titlePaint.textSize = 9.5f * density
+            canvas.drawText("九尾  •  GOD MODE", 13f * density, 21f * density, titlePaint)
+            canvas.drawText(speedLabel(), x1, 23f * density, mainPaint)
+            canvas.drawText("VITESSE", x1, 37f * density, smallPaint)
+            canvas.drawLine(width * 0.56f, 12f * density, width * 0.56f, height - 12f * density, edge)
+            canvas.drawText(if (BotConfig.paused) "▶" else "Ⅱ", x2, 27f * density, mainPaint)
+            canvas.drawText(if (BotConfig.paused) "PLAY" else "PAUSE", x2, 40f * density, smallPaint)
+            canvas.drawText("■", x3, 27f * density, mainPaint)
+            canvas.drawText("STOP", x3, 40f * density, smallPaint)
+        }
+
+        private fun speedLabel(): String = when (BotConfig.speed) {
+            0 -> "LENT"
+            1 -> "NORMAL"
+            2 -> "RAPIDE"
+            else -> "TRÈS RAPIDE"
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val x = event.x / width.coerceAtLeast(1)
+                val bot = service as? BotService
+                when {
+                    x < 0.56f -> bot?.cycleSpeedFromIsland()
+                    x < 0.82f -> bot?.togglePause()
+                    else -> bot?.stopFromIsland()
+                }
+                performClick()
+                invalidate()
+                return true
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+    }
+
     private inner class OverlayView(context: Context) : View(context) {
         val ripples = ArrayList<Ripple>()
         var banner: String = ""
@@ -749,6 +834,7 @@ class TouchOverlay(private val service: AccessibilityService) {
     }
 
     private var view: OverlayView? = null
+    private var islandView: IslandView? = null
 
     fun show() {
         if (view != null) return
@@ -767,12 +853,36 @@ class TouchOverlay(private val service: AccessibilityService) {
             lp.gravity = Gravity.TOP or Gravity.START
             service.getSystemService(WindowManager::class.java).addView(v, lp)
             view = v
+            try {
+                val island = IslandView(service)
+                val density = service.resources.displayMetrics.density
+                val islandLp = WindowManager.LayoutParams(
+                    (340f * density).toInt(),
+                    (58f * density).toInt(),
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                )
+                islandLp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                islandLp.y = (24f * density).toInt()
+                service.getSystemService(WindowManager::class.java).addView(island, islandLp)
+                islandView = island
+            } catch (e: Exception) {
+                Logger.log("island", null, null, 0, "commandes flottantes indisponibles : ${e.javaClass.simpleName}")
+            }
         } catch (e: Exception) {
             Logger.log("overlay", null, null, 0, "indisponible : ${e.javaClass.simpleName}")
         }
     }
 
     fun hide() {
+        val island = islandView
+        islandView = null
+        if (island != null) {
+            try { service.getSystemService(WindowManager::class.java).removeView(island) }
+            catch (_: Exception) { }
+        }
         val v = view ?: return
         view = null
         v.eyePreview?.takeIf { !it.isRecycled }?.recycle()
@@ -782,6 +892,10 @@ class TouchOverlay(private val service: AccessibilityService) {
         } catch (e: Exception) {
             // Fenêtre déjà retirée.
         }
+    }
+
+    fun refreshControls() {
+        islandView?.postInvalidate()
     }
 
     /** Dessine un anneau à l'endroit de l'appui. */
