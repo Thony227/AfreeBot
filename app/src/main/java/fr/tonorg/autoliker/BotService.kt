@@ -74,6 +74,11 @@ class BotService : AccessibilityService() {
     /** Retour visuel (anneaux sur les appuis, bandeau de statut). */
     private val overlay by lazy { TouchOverlay(this) }
 
+    /** Masque les commandes et le panneau des yeux pendant la capture pour éviter l'auto-détection. */
+    internal fun setVisionOverlayHidden(hidden: Boolean) {
+        overlay.setCaptureHidden(hidden)
+    }
+
     /** Dernier événement reçu d'AFree : sert à tolérer une racine d'accessibilité momentanément absente. */
     @Volatile private var lastTargetEvent = 0L
 
