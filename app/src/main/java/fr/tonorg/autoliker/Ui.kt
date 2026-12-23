@@ -899,6 +899,13 @@ class TouchOverlay(private val service: AccessibilityService) {
         islandView?.postInvalidate()
     }
 
+    /** Retire temporairement les fenêtres de l'overlay du rendu capturé. */
+    fun setCaptureHidden(hidden: Boolean) {
+        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        view?.visibility = visibility
+        islandView?.visibility = visibility
+    }
+
     /** Dessine un anneau à l'endroit de l'appui. */
     fun tap(x: Float, y: Float) {
         val v = view ?: return
