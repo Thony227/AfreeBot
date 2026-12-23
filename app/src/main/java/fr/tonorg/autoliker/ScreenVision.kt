@@ -53,11 +53,20 @@ object ScreenVision {
             callback(Result.failure(UnsupportedOperationException("Capture d'écran accessible à partir d'Android 11")))
             return
         }
-        service.takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            { command -> service.mainExecutor.execute(command) },
-            object : AccessibilityService.TakeScreenshotCallback {
+        // L'overlay de contrôle contient des formes et du texte qui peuvent contaminer
+        // l'OCR/la détection (ex. faux cœur près de la capsule). On le masque uniquement
+        // pendant la prise de vue, puis on le réaffiche dès que le buffer est reçu.
+        val botService = service as? BotService
+        botService?.setVisionOverlayHidden(true)
+        service.mainExecutor.execute {
+            android.os.Handler(service.mainLooper).postDelayed({
+                try {
+                    service.takeScreenshot(
+                        Display.DEFAULT_DISPLAY,
+                        { command -> service.mainExecutor.execute(command) },
+                        object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    botService?.setVisionOverlayHidden(false)
                     val bitmap = try {
                         val buffer: HardwareBuffer = result.hardwareBuffer
                         try {
@@ -95,10 +104,17 @@ object ScreenVision {
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    botService?.setVisionOverlayHidden(false)
                     callback(Result.failure(IllegalStateException("Échec capture écran : $errorCode")))
                 }
-            }
-        )
+                        }
+                    )
+                } catch (error: Exception) {
+                    botService?.setVisionOverlayHidden(false)
+                    callback(Result.failure(error))
+                }
+            }, 120L)
+        }
     }
 
     /**
