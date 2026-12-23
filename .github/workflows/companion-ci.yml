@@ -1,0 +1,29 @@
+name: PC companion tests
+
+on:
+  push:
+    branches:
+      - feature/ermite-visual-agent
+  pull_request:
+    branches:
+      - feature/kyubi-visual-eyes
+
+jobs:
+  companion-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pc-companion/requirements.txt
+      - name: Install companion dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r pc-companion/requirements.txt
+      - name: Compile Python sources
+        run: python -m compileall -q pc-companion
+      - name: Run companion unit tests
+        working-directory: pc-companion
+        run: python -m unittest discover -s tests -v

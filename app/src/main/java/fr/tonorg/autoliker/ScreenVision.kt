@@ -3,6 +3,8 @@ package fr.tonorg.autoliker
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.hardware.HardwareBuffer
 import android.os.Build
 import android.view.Display
@@ -10,6 +12,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -26,7 +29,10 @@ data class VisionSnapshot(
     val visualSignature: Long,
     val textSignature: Long,
     val iconCandidates: List<VisualIconCandidate>,
-    val previewBitmap: Bitmap
+    val previewBitmap: Bitmap,
+    val uiRegions: List<DetectedUiRegion> = emptyList(),
+    /** Full current-frame JPEG for optional PC-side visual analysis; never persisted. */
+    val screenshotJpeg: ByteArray = ByteArray(0)
 ) {
     fun containsAny(vararg terms: String): Boolean =
         lines.any { line -> terms.any { line.value.contains(it, ignoreCase = true) } }
@@ -47,11 +53,20 @@ object ScreenVision {
             callback(Result.failure(UnsupportedOperationException("Capture d'écran accessible à partir d'Android 11")))
             return
         }
-        service.takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            { command -> service.mainExecutor.execute(command) },
-            object : AccessibilityService.TakeScreenshotCallback {
+        // L'overlay de contrôle contient des formes et du texte qui peuvent contaminer
+        // l'OCR/la détection (ex. faux cœur près de la capsule). On le masque uniquement
+        // pendant la prise de vue, puis on le réaffiche dès que le buffer est reçu.
+        val botService = service as? BotService
+        botService?.setVisionOverlayHidden(true)
+        service.mainExecutor.execute {
+            android.os.Handler(service.mainLooper).postDelayed({
+                try {
+                    service.takeScreenshot(
+                        Display.DEFAULT_DISPLAY,
+                        { command -> service.mainExecutor.execute(command) },
+                        object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    botService?.setVisionOverlayHidden(false)
                     val bitmap = try {
                         val buffer: HardwareBuffer = result.hardwareBuffer
                         try {
@@ -73,7 +88,7 @@ object ScreenVision {
                             // pas bloquer le thread UI/accessibilité.
                             visionExecutor.execute {
                                 val snapshotResult = try {
-                                    Result.success(toSnapshot(bitmap, text))
+                                    Result.success(toSnapshot(bitmap, text, service))
                                 } catch (error: Exception) {
                                     Result.failure(error)
                                 } finally {
@@ -89,10 +104,17 @@ object ScreenVision {
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    botService?.setVisionOverlayHidden(false)
                     callback(Result.failure(IllegalStateException("Échec capture écran : $errorCode")))
                 }
-            }
-        )
+                        }
+                    )
+                } catch (error: Exception) {
+                    botService?.setVisionOverlayHidden(false)
+                    callback(Result.failure(error))
+                }
+            }, 120L)
+        }
     }
 
     /**
@@ -122,7 +144,7 @@ object ScreenVision {
         return hash
     }
 
-    private fun toSnapshot(bitmap: Bitmap, text: Text): VisionSnapshot {
+    private fun toSnapshot(bitmap: Bitmap, text: Text, service: AccessibilityService): VisionSnapshot {
         val lines = text.textBlocks.flatMap { block ->
             block.lines.mapNotNull { line ->
                 val box = line.boundingBox ?: return@mapNotNull null
@@ -137,14 +159,34 @@ object ScreenVision {
         }
         // Analyse la capture complète avant de la recycler. Seuls les rectangles et scores survivent.
         val iconCandidates = VisualIconDetector.detect(bitmap)
-        val cropLeft = (bitmap.width * 0.08f).toInt().coerceIn(0, bitmap.width - 1)
-        val cropTop = (bitmap.height * 0.20f).toInt().coerceIn(0, bitmap.height - 1)
-        val cropWidth = (bitmap.width * 0.74f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.width - cropLeft)
-        val cropHeight = (bitmap.height * 0.62f).toInt().coerceAtLeast(1).coerceAtMost(bitmap.height - cropTop)
-        val crop = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
-        val previewHeight = (96f * cropHeight / cropWidth).toInt().coerceAtLeast(96)
-        val preview = Bitmap.createScaledBitmap(crop, 96, previewHeight, true)
-        crop.recycle()
+        // Full OmniParser V2 ONNX detector runs off the accessibility/UI thread. It only returns regions;
+        // semantics still require OCR, accessibility evidence and an icon captioner.
+        val uiRegions = OmniParserV3Detector.get(service)?.let { detector ->
+            runCatching { detector.detect(bitmap) }.getOrDefault(emptyList())
+        } ?: emptyList()
+        // The eyes thumbnail shows the entire current screen, including the right-side
+        // Like controls and the top-right refresh command (not only the central video crop).
+        val previewHeight = (96f * bitmap.height / bitmap.width).toInt().coerceAtLeast(96)
+        val preview = Bitmap.createScaledBitmap(bitmap, 96, previewHeight, true)
+        if (uiRegions.isNotEmpty()) {
+            val scaleX = 96f / bitmap.width
+            val scaleY = previewHeight.toFloat() / bitmap.height
+            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+                color = Color.CYAN
+            }
+            val canvas = Canvas(preview)
+            uiRegions.asSequence().sortedByDescending { it.confidence }.take(40).forEach { region ->
+                canvas.drawRect(
+                    region.bounds.left * scaleX,
+                    region.bounds.top * scaleY,
+                    region.bounds.right * scaleX,
+                    region.bounds.bottom * scaleY,
+                    boxPaint
+                )
+            }
+        }
         // Signature du texte reconnu : plus fiable qu'une simple différence de pixels vidéo
         // pour confirmer qu'un changement de fil a réellement eu lieu après actualisation.
         val textSignature = lines
@@ -157,9 +199,14 @@ object ScreenVision {
             .joinToString("|")
             .hashCode()
             .toLong()
+        val screenshotJpeg = ByteArrayOutputStream().use { output ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output)
+            output.toByteArray()
+        }
         return VisionSnapshot(
             bitmap.width, bitmap.height, lines, System.currentTimeMillis(),
-            visualSignature(bitmap), textSignature, iconCandidates, preview
+            visualSignature(bitmap), textSignature, iconCandidates, preview, uiRegions,
+            screenshotJpeg
         )
     }
 }

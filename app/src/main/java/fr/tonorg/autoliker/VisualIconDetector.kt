@@ -8,13 +8,14 @@ import android.graphics.Path
 import android.graphics.Rect
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Forme reconnue dans la capture courante. Les coordonnées sont celles de cette capture. */
 enum class VisualIconKind { HEART, REFRESH }
 
 data class VisualIconCandidate(
     val kind: VisualIconKind,
-    val bounds: Rect,
+    val bounds: FrameBounds,
     val confidence: Float,
     /** Pour le cœur : true = rempli, false = contour, null = état indéterminé. */
     val filled: Boolean? = null
@@ -47,21 +48,15 @@ internal object VisualIconDetector {
         template: List<Pair<Int, Int>>,
         output: MutableList<VisualIconCandidate>
     ) {
-        // Régions de recherche relatives à l'écran : elles limitent le calcul, jamais le point d'appui.
-        val roi = when (kind) {
-            VisualIconKind.HEART -> Rect(
-                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.38f).toInt(),
-                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.70f).toInt()
-            )
-            VisualIconKind.REFRESH -> Rect(
-                (bitmap.width * 0.78f).toInt(), (bitmap.height * 0.01f).toInt(),
-                (bitmap.width * 0.995f).toInt(), (bitmap.height * 0.18f).toInt()
-            )
-        }
+        // Recherche sur toute la capture : aucune colonne/hauteur de bouton mémorisée.
+        // La taille du gabarit suit la résolution au lieu d'être exprimée en pixels fixes.
+        val roi = Rect(0, 0, bitmap.width, bitmap.height)
         var bestScore = 0f
         var best: Rect? = null
-        val stride = max(2, (bitmap.width / 240).coerceAtMost(4))
-        for (size in sizes) {
+        val scale = (bitmap.width / 720f).coerceIn(0.65f, 2.5f)
+        val stride = max(2, (bitmap.width / 240).coerceAtMost(6))
+        for (baseSize in sizes) {
+            val size = (baseSize * scale).roundToInt().coerceIn(14, 96)
             val stepX = max(2, stride)
             val stepY = max(2, stride)
             var y = roi.top
@@ -98,44 +93,64 @@ internal object VisualIconDetector {
         // Seuil conservateur : un simple cercle ou une zone texturée ne suffit pas.
         if (best != null && bestScore >= 0.74f) {
             val filled = if (kind == VisualIconKind.HEART) isHeartFilled(bitmap, best) else null
-            output.add(VisualIconCandidate(kind, best, bestScore, filled))
+            output.add(VisualIconCandidate(kind, FrameBounds(best.left, best.top, best.right, best.bottom), bestScore, filled))
         }
     }
 
     /**
-     * Distingue le cœur contour du cœur rempli en échantillonnant son intérieur.
-     * Les points sont relatifs au pictogramme détecté, jamais à l'écran.
+     * Sur AFree, ce n'est pas le dessin blanc du cœur qui devient orange :
+     * c'est le disque circulaire derrière le cœur. Le gabarit détecte le cœur,
+     * puis on échantillonne l'anneau du bouton autour de ce gabarit, dans la capture actuelle.
+     * Orange = déjà aimé ; fond sombre = contour/non aimé. Si les pixels sont incohérents,
+     * l'état reste indéterminé et aucun appui n'est envoyé.
      */
     private fun isHeartFilled(bitmap: Bitmap, bounds: Rect): Boolean? {
-        if (bounds.width() < 18 || bounds.height() < 18) return null
-        // Plusieurs points au centre du cœur, à l'écart du contour blanc.
-        val samples = listOf(
-            0.50f to 0.48f, 0.42f to 0.53f, 0.58f to 0.53f,
-            0.46f to 0.61f, 0.54f to 0.61f, 0.50f to 0.68f
+        if (bounds.width() < 12 || bounds.height() < 12) return null
+        val cx = bounds.exactCenterX()
+        val cy = bounds.exactCenterY()
+        val rx = bounds.width() * 1.05f
+        val ry = bounds.height() * 1.05f
+        // Huit points répartis sur le disque de fond, à l'extérieur du glyphe du cœur.
+        val offsets = listOf(
+            0f to -0.78f, 0.55f to -0.55f, 0.78f to 0f, 0.55f to 0.55f,
+            0f to 0.78f, -0.55f to 0.55f, -0.78f to 0f, -0.55f to -0.55f
         )
-        val colors = samples.map { (nx, ny) ->
-            val x = (bounds.left + bounds.width() * nx).toInt().coerceIn(0, bitmap.width - 1)
-            val y = (bounds.top + bounds.height() * ny).toInt().coerceIn(0, bitmap.height - 1)
-            bitmap.getPixel(x, y)
+        val hsv = FloatArray(3)
+        val hues = FloatArray(offsets.size)
+        val saturations = FloatArray(offsets.size)
+        val values = FloatArray(offsets.size)
+        for (index in offsets.indices) {
+            val (ox, oy) = offsets[index]
+            val x = (cx + rx * ox).toInt().coerceIn(0, bitmap.width - 1)
+            val y = (cy + ry * oy).toInt().coerceIn(0, bitmap.height - 1)
+            Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+            hues[index] = hsv[0]
+            saturations[index] = hsv[1]
+            values[index] = hsv[2]
         }
-        val luminances = colors.map { color ->
-            (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
-        }
-        val saturations = colors.map { color ->
-            max(Color.red(color), max(Color.green(color), Color.blue(color))) -
-                min(Color.red(color), min(Color.green(color), Color.blue(color)))
-        }
-        val averageLuma = luminances.average()
-        val lumaSpread = (luminances.maxOrNull() ?: 0) - (luminances.minOrNull() ?: 0)
-        val averageSaturation = saturations.average()
+        return classifyHeartColorSamples(hues, saturations, values)
+    }
 
-        // Une surface intérieure uniformément claire ou colorée indique un cœur rempli.
-        if (averageLuma >= 175 && lumaSpread <= 65) return true
-        if (averageSaturation >= 90 && lumaSpread <= 65) return true
-
-        // Un intérieur uniformément sombre est cohérent avec le pictogramme en contour.
-        // Les fonds vidéo hétérogènes restent volontairement indéterminés.
-        if (averageLuma <= 85 && lumaSpread <= 45) return false
+    /** Pure classifier, kept separate so orange/transparent behavior is covered by JVM tests. */
+    internal fun classifyHeartColorSamples(
+        hues: FloatArray,
+        saturations: FloatArray,
+        values: FloatArray
+    ): Boolean? {
+        require(hues.size == saturations.size && hues.size == values.size)
+        if (hues.isEmpty()) return null
+        var orangePixels = 0
+        for (index in hues.indices) {
+            // Large plage orange pour tolérer les variations de luminosité et de compression.
+            if (hues[index] in 12f..55f && saturations[index] >= 0.42f && values[index] >= 0.38f) {
+                orangePixels++
+            }
+        }
+        // Une majorité d'échantillons orange confirme l'état aimé.
+        if (orangePixels * 2 >= hues.size) return true
+        // Aucun échantillon orange : cohérent avec le pictogramme transparent/non aimé.
+        // Un ou deux pixels orange sont ambigus (contenu vidéo visible à travers le cœur).
+        if (orangePixels == 0) return false
         return null
     }
 
